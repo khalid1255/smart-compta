@@ -1,0 +1,1171 @@
+import fs from 'node:fs';
+import PDFDocument from 'pdfkit';
+import type { ClientFeeDto } from './clientFees.service.ts';
+import type { FinancialSettingsDto } from './financialSettings.service.ts';
+import type { ClientInvoiceDto, InvoiceDto } from './invoices.service.ts';
+import type { PaymentDto } from './payments.service.ts';
+import type { BusinessSettingsDto } from './settings.service.ts';
+
+const DEJAVU_REGULAR = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+const DEJAVU_BOLD = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
+const DEJAVU_MONO = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf';
+
+const COLORS = {
+  navy: '#0F213E',
+  navyMid: '#1D3557',
+  gold: '#C69D45',
+  slate900: '#0F172A',
+  slate700: '#334155',
+  slate500: '#64748B',
+  slate200: '#E2E8F0',
+  slate50: '#F8FAFC',
+  emerald700: '#047857',
+  white: '#FFFFFF',
+};
+
+function formatMadPdf(amount: number, currencyLabel = 'DH'): string {
+  const fixed = amount.toFixed(2);
+  const [intPart, decPart] = fixed.split('.');
+  const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return `${formattedInt},${decPart} ${currencyLabel}`;
+}
+
+function formatDateFr(dateString: string | null | undefined): string {
+  if (!dateString) return '—';
+  const parts = dateString.slice(0, 10).split('-');
+  if (parts.length === 3) {
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+  return dateString;
+}
+
+function parseSafeLogoBuffer(logoUrl: string | null | undefined): Buffer | null {
+  if (!logoUrl) return null;
+  const match = /^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/i.exec(
+    logoUrl.trim()
+  );
+  if (!match) return null;
+  try {
+    return Buffer.from(match[2], 'base64');
+  } catch {
+    return null;
+  }
+}
+
+interface PdfContext {
+  doc: PDFKit.PDFDocument;
+  FONT_REGULAR: string;
+  FONT_BOLD: string;
+  FONT_MONO: string;
+  pageWidth: number;
+  pageHeight: number;
+  margin: number;
+  contentWidth: number;
+}
+
+function createStyledPdfDoc(meta: {
+  title: string;
+  author: string;
+  subject: string;
+}): { doc: PDFKit.PDFDocument; chunks: Buffer[]; ctx: PdfContext } {
+  const doc = new PDFDocument({
+    size: 'A4',
+    margin: 40,
+    bufferPages: true,
+    info: {
+      Title: meta.title,
+      Author: meta.author,
+      Subject: meta.subject,
+      Creator: 'SMART COMPTA',
+      Producer: 'SMART COMPTA',
+    },
+  });
+
+  const chunks: Buffer[] = [];
+  doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+
+  const hasDejaVu =
+    fs.existsSync(DEJAVU_REGULAR) &&
+    fs.existsSync(DEJAVU_BOLD) &&
+    fs.existsSync(DEJAVU_MONO);
+
+  const FONT_REGULAR = hasDejaVu ? 'DejaVu' : 'Helvetica';
+  const FONT_BOLD = hasDejaVu ? 'DejaVuBold' : 'Helvetica-Bold';
+  const FONT_MONO = hasDejaVu ? 'DejaVuMono' : 'Courier';
+
+  if (hasDejaVu) {
+    doc.registerFont('DejaVu', DEJAVU_REGULAR);
+    doc.registerFont('DejaVuBold', DEJAVU_BOLD);
+    doc.registerFont('DejaVuMono', DEJAVU_MONO);
+  }
+
+  const pageWidth = doc.page.width;
+  const pageHeight = doc.page.height;
+  const margin = 40;
+  const contentWidth = pageWidth - margin * 2;
+
+  return {
+    doc,
+    chunks,
+    ctx: {
+      doc,
+      FONT_REGULAR,
+      FONT_BOLD,
+      FONT_MONO,
+      pageWidth,
+      pageHeight,
+      margin,
+      contentWidth,
+    },
+  };
+}
+
+function drawCabinetHeader(
+  ctx: PdfContext,
+  settings: BusinessSettingsDto,
+  finSettings: FinancialSettingsDto,
+  rightTitle: string,
+  rightRef: string,
+  rightMetaLines: string[]
+): void {
+  const { doc, FONT_REGULAR, FONT_BOLD, FONT_MONO, pageWidth, margin } = ctx;
+
+  doc.rect(0, 0, pageWidth, 112).fill(COLORS.navy);
+  doc.rect(0, 112, pageWidth, 3).fill(COLORS.gold);
+
+  let cabinetTextX = margin;
+  if (finSettings.showHeaderOnPdf) {
+    const logoBuf = parseSafeLogoBuffer(settings.logoUrl);
+    if (logoBuf) {
+      try {
+        doc.image(logoBuf, margin, 22, { fit: [64, 64] });
+        cabinetTextX = margin + 76;
+      } catch {
+        drawMonogram(ctx);
+        cabinetTextX = margin + 62;
+      }
+    } else {
+      drawMonogram(ctx);
+      cabinetTextX = margin + 62;
+    }
+
+    doc
+      .font(FONT_BOLD)
+      .fontSize(15)
+      .fillColor(COLORS.white)
+      .text(settings.cabinetName || 'SMART COMPTA', cabinetTextX, 24, {
+        width: 245,
+      });
+
+    const lines: string[] = [];
+    if (settings.address || settings.city) {
+      lines.push([settings.address, settings.city].filter(Boolean).join(', '));
+    }
+    if (settings.phone || settings.email) {
+      lines.push([settings.phone, settings.email].filter(Boolean).join(' · '));
+    }
+    const taxIds = [
+      settings.ifNumber ? `IF : ${settings.ifNumber}` : null,
+      settings.iceNumber ? `ICE : ${settings.iceNumber}` : null,
+      settings.rcNumber ? `RC : ${settings.rcNumber}` : null,
+    ].filter(Boolean);
+    if (taxIds.length > 0) {
+      lines.push(taxIds.join(' · '));
+    }
+
+    doc
+      .font(FONT_REGULAR)
+      .fontSize(8)
+      .fillColor('#CBD5E1')
+      .text(lines.join('\n'), cabinetTextX, 46, {
+        width: 255,
+        lineGap: 2,
+      });
+  }
+
+  doc
+    .font(FONT_BOLD)
+    .fontSize(17)
+    .fillColor(COLORS.gold)
+    .text(rightTitle, pageWidth - margin - 210, 22, {
+      width: 210,
+      align: 'right',
+    });
+
+  doc
+    .font(FONT_MONO)
+    .fontSize(10.5)
+    .fillColor(COLORS.white)
+    .text(rightRef, pageWidth - margin - 210, 44, {
+      width: 210,
+      align: 'right',
+    });
+
+  doc
+    .font(FONT_REGULAR)
+    .fontSize(8.5)
+    .fillColor('#E2E8F0')
+    .text(rightMetaLines.join('\n'), pageWidth - margin - 210, 62, {
+      width: 210,
+      align: 'right',
+      lineGap: 2,
+    });
+}
+
+function drawMonogram(ctx: PdfContext): void {
+  const { doc, FONT_BOLD, margin } = ctx;
+  doc
+    .roundedRect(margin, 24, 48, 48, 4)
+    .lineWidth(1)
+    .strokeColor(COLORS.gold)
+    .fillAndStroke('#172E54', COLORS.gold);
+  doc
+    .font(FONT_BOLD)
+    .fontSize(16)
+    .fillColor(COLORS.gold)
+    .text('SC', margin, 40, { width: 48, align: 'center' });
+}
+
+function applyPageFooters(
+  ctx: PdfContext,
+  settings: BusinessSettingsDto,
+  finSettings: FinancialSettingsDto,
+  docLabel: string
+): void {
+  const { doc, FONT_REGULAR, margin, contentWidth, pageHeight } = ctx;
+  const range = doc.bufferedPageRange();
+  const cabinetLegal = [
+    settings.cabinetName,
+    settings.ifNumber ? `IF ${settings.ifNumber}` : null,
+    settings.iceNumber ? `ICE ${settings.iceNumber}` : null,
+    settings.rcNumber ? `RC ${settings.rcNumber}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const extraFooter = finSettings.defaultPdfFooter || settings.legalNotice || '';
+
+  for (let i = 0; i < range.count; i++) {
+    doc.switchToPage(range.start + i);
+    const footerY = pageHeight - 44;
+    doc
+      .moveTo(margin, footerY - 8)
+      .lineTo(margin + contentWidth, footerY - 8)
+      .lineWidth(0.5)
+      .strokeColor(COLORS.slate200)
+      .stroke();
+
+    if (extraFooter) {
+      doc
+        .font(FONT_REGULAR)
+        .fontSize(7.2)
+        .fillColor(COLORS.slate500)
+        .text(extraFooter.slice(0, 140), margin, footerY - 3, {
+          width: contentWidth,
+          align: 'center',
+        });
+    }
+
+    doc
+      .font(FONT_REGULAR)
+      .fontSize(7.5)
+      .fillColor(COLORS.slate500)
+      .text(cabinetLegal || docLabel, margin, footerY + 10, {
+        width: contentWidth - 80,
+      });
+
+    doc
+      .font(FONT_REGULAR)
+      .fontSize(7.5)
+      .fillColor(COLORS.slate500)
+      .text(
+        `Page ${i + 1} / ${range.count}`,
+        margin + contentWidth - 80,
+        footerY + 10,
+        { width: 80, align: 'right' }
+      );
+  }
+}
+
+function formatFrequencyLabel(freq: string): string {
+  switch (freq) {
+    case 'MONTHLY':
+      return 'Mensuel';
+    case 'QUARTERLY':
+      return 'Trimestriel';
+    case 'ANNUAL':
+      return 'Annuel';
+    case 'PONCTUEL':
+      return 'Ponctuel';
+    case 'CUSTOM':
+      return 'Personnalisé';
+    default:
+      return freq;
+  }
+}
+
+// ================= 1. FACTURE PDF =================
+export async function generateInvoicePdfBuffer(
+  invoice: InvoiceDto | ClientInvoiceDto,
+  settings: BusinessSettingsDto,
+  finSettings: FinancialSettingsDto
+): Promise<Buffer> {
+  const { doc, chunks, ctx } = createStyledPdfDoc({
+    title: `Facture ${invoice.reference} - ${settings.cabinetName}`,
+    author: settings.cabinetName,
+    subject: `Facture ${invoice.reference} - ${invoice.clientSnapshot.companyName}`,
+  });
+
+  return new Promise((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const { FONT_REGULAR, FONT_BOLD, FONT_MONO, margin, contentWidth, pageHeight } =
+      ctx;
+    const currency = finSettings.currencyDisplay === 'MAD' ? 'DH' : finSettings.currencyDisplay;
+
+    drawCabinetHeader(ctx, settings, finSettings, 'FACTURE', invoice.reference, [
+      `Date d’émission : ${formatDateFr(invoice.issueDate)}`,
+      invoice.dueDate
+        ? `Échéance : ${formatDateFr(invoice.dueDate)}`
+        : 'Échéance : À réception',
+      `Statut : ${invoice.status}`,
+    ]);
+
+    // Client box
+    let y = 132;
+    const snap = invoice.clientSnapshot;
+    const clientLines: string[] = [];
+    if (snap.legalForm) clientLines.push(`Forme juridique : ${snap.legalForm}`);
+    if (snap.ifNumber) clientLines.push(`IF : ${snap.ifNumber}`);
+    if (snap.iceNumber) clientLines.push(`ICE : ${snap.iceNumber}`);
+    if (snap.rcNumber) clientLines.push(`RC : ${snap.rcNumber}`);
+    if (snap.address || snap.city) {
+      clientLines.push([snap.address, snap.city].filter(Boolean).join(', '));
+    }
+    if (snap.phone || snap.email) {
+      clientLines.push([snap.phone, snap.email].filter(Boolean).join(' · '));
+    }
+
+    const boxHeight = Math.max(82, 34 + clientLines.length * 12);
+    doc
+      .roundedRect(margin, y, contentWidth, boxHeight, 4)
+      .lineWidth(0.75)
+      .strokeColor(COLORS.slate200)
+      .fillAndStroke(COLORS.slate50, COLORS.slate200);
+
+    doc
+      .font(FONT_BOLD)
+      .fontSize(8)
+      .fillColor(COLORS.gold)
+      .text('FACTURÉ À :', margin + 12, y + 10);
+
+    doc
+      .font(FONT_BOLD)
+      .fontSize(11)
+      .fillColor(COLORS.navy)
+      .text(snap.companyName, margin + 12, y + 23, { width: contentWidth - 24 });
+
+    doc
+      .font(FONT_REGULAR)
+      .fontSize(8.5)
+      .fillColor(COLORS.slate700)
+      .text(clientLines.join('\n'), margin + 12, y + 39, {
+        width: contentWidth - 24,
+        lineGap: 2,
+      });
+
+    y += boxHeight + 18;
+
+    // Items table header
+    const colLabelW = 225;
+    const colQtyW = 55;
+    const colPuW = 75;
+    const colDiscW = 45;
+    const colTvaW = 45;
+    const colTotalW = contentWidth - (colLabelW + colQtyW + colPuW + colDiscW + colTvaW);
+
+    const drawTableHeader = (topY: number) => {
+      doc.rect(margin, topY, contentWidth, 22).fill(COLORS.navy);
+      doc
+        .font(FONT_BOLD)
+        .fontSize(8)
+        .fillColor(COLORS.white)
+        .text('Désignation', margin + 8, topY + 7, { width: colLabelW - 10 })
+        .text('Qté', margin + colLabelW, topY + 7, {
+          width: colQtyW - 4,
+          align: 'right',
+        })
+        .text('P.U. HT', margin + colLabelW + colQtyW, topY + 7, {
+          width: colPuW - 4,
+          align: 'right',
+        })
+        .text('Rem.', margin + colLabelW + colQtyW + colPuW, topY + 7, {
+          width: colDiscW - 4,
+          align: 'right',
+        })
+        .text('TVA', margin + colLabelW + colQtyW + colPuW + colDiscW, topY + 7, {
+          width: colTvaW - 4,
+          align: 'right',
+        })
+        .text(
+          'Total HT',
+          margin + colLabelW + colQtyW + colPuW + colDiscW + colTvaW,
+          topY + 7,
+          { width: colTotalW - 8, align: 'right' }
+        );
+      return topY + 22;
+    };
+
+    y = drawTableHeader(y);
+
+    const items = invoice.items || [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const descHeight = it.description
+        ? doc
+            .font(FONT_REGULAR)
+            .fontSize(7.5)
+            .heightOfString(it.description, { width: colLabelW - 12 }) + 4
+        : 0;
+      const rowHeight = Math.max(24, 16 + descHeight + 6);
+
+      if (y + rowHeight > pageHeight - 170) {
+        doc.addPage();
+        y = drawTableHeader(40);
+      }
+
+      if (i % 2 === 1) {
+        doc.rect(margin, y, contentWidth, rowHeight).fill(COLORS.slate50);
+      }
+
+      doc
+        .font(FONT_BOLD)
+        .fontSize(8.5)
+        .fillColor(COLORS.slate900)
+        .text(it.label, margin + 8, y + 6, { width: colLabelW - 12 });
+
+      if (it.description) {
+        doc
+          .font(FONT_REGULAR)
+          .fontSize(7.5)
+          .fillColor(COLORS.slate500)
+          .text(it.description, margin + 8, y + 18, { width: colLabelW - 12 });
+      }
+
+      doc
+        .font(FONT_MONO)
+        .fontSize(8)
+        .fillColor(COLORS.slate700)
+        .text(String(it.quantity), margin + colLabelW, y + 7, {
+          width: colQtyW - 4,
+          align: 'right',
+        })
+        .text(formatMadPdf(it.unitPrice, currency), margin + colLabelW + colQtyW, y + 7, {
+          width: colPuW - 4,
+          align: 'right',
+        })
+        .text(
+          it.discountPercent > 0 ? `${it.discountPercent}%` : '—',
+          margin + colLabelW + colQtyW + colPuW,
+          y + 7,
+          { width: colDiscW - 4, align: 'right' }
+        )
+        .text(
+          it.isTvaExempt ? 'Exon.' : `${it.tvaRate}%`,
+          margin + colLabelW + colQtyW + colPuW + colDiscW,
+          y + 7,
+          { width: colTvaW - 4, align: 'right' }
+        )
+        .font(FONT_BOLD)
+        .fillColor(COLORS.slate900)
+        .text(
+          formatMadPdf(it.lineHt, currency),
+          margin + colLabelW + colQtyW + colPuW + colDiscW + colTvaW,
+          y + 7,
+          { width: colTotalW - 8, align: 'right' }
+        );
+
+      doc
+        .moveTo(margin, y + rowHeight)
+        .lineTo(margin + contentWidth, y + rowHeight)
+        .lineWidth(0.5)
+        .strokeColor(COLORS.slate200)
+        .stroke();
+
+      y += rowHeight;
+    }
+
+    if (invoice.additionalFees > 0) {
+      if (y + 24 > pageHeight - 170) {
+        doc.addPage();
+        y = drawTableHeader(40);
+      }
+      doc
+        .font(FONT_BOLD)
+        .fontSize(8.5)
+        .fillColor(COLORS.slate900)
+        .text(
+          invoice.additionalFeesLabel || 'Frais additionnels',
+          margin + 8,
+          y + 7,
+          { width: colLabelW - 12 }
+        );
+      doc
+        .font(FONT_MONO)
+        .fontSize(8)
+        .fillColor(COLORS.slate700)
+        .text('1', margin + colLabelW, y + 7, {
+          width: colQtyW - 4,
+          align: 'right',
+        })
+        .text(
+          formatMadPdf(invoice.additionalFees, currency),
+          margin + colLabelW + colQtyW,
+          y + 7,
+          { width: colPuW - 4, align: 'right' }
+        )
+        .text('—', margin + colLabelW + colQtyW + colPuW, y + 7, {
+          width: colDiscW - 4,
+          align: 'right',
+        })
+        .text(
+          invoice.additionalFeesIsTvaExempt
+            ? 'Exon.'
+            : `${invoice.additionalFeesTvaRate}%`,
+          margin + colLabelW + colQtyW + colPuW + colDiscW,
+          y + 7,
+          { width: colTvaW - 4, align: 'right' }
+        )
+        .font(FONT_BOLD)
+        .text(
+          formatMadPdf(invoice.additionalFees, currency),
+          margin + colLabelW + colQtyW + colPuW + colDiscW + colTvaW,
+          y + 7,
+          { width: colTotalW - 8, align: 'right' }
+        );
+      y += 24;
+    }
+
+    // Totals + Payment summary
+    y += 14;
+    if (y > pageHeight - 210) {
+      doc.addPage();
+      y = 40;
+    }
+
+    const leftWidth = 265;
+    const rightX = margin + leftWidth + 20;
+    const rightW = contentWidth - leftWidth - 20;
+
+    let leftY = y;
+    if (invoice.paymentTerms) {
+      doc
+        .font(FONT_BOLD)
+        .fontSize(8.5)
+        .fillColor(COLORS.navy)
+        .text('Modalités de règlement :', margin, leftY);
+      leftY += 12;
+      doc
+        .font(FONT_REGULAR)
+        .fontSize(8)
+        .fillColor(COLORS.slate700)
+        .text(invoice.paymentTerms, margin, leftY, { width: leftWidth });
+      leftY += doc.heightOfString(invoice.paymentTerms, { width: leftWidth }) + 10;
+    }
+
+    if (
+      finSettings.showBankDetailsOnInvoice &&
+      (finSettings.bankName || finSettings.bankRib || finSettings.bankIban)
+    ) {
+      doc
+        .font(FONT_BOLD)
+        .fontSize(8.5)
+        .fillColor(COLORS.navy)
+        .text('Coordonnées bancaires :', margin, leftY);
+      leftY += 12;
+      const bankLines = [
+        finSettings.bankName ? `Banque : ${finSettings.bankName}` : null,
+        finSettings.bankRib ? `RIB : ${finSettings.bankRib}` : null,
+        finSettings.bankIban ? `IBAN : ${finSettings.bankIban}` : null,
+        finSettings.bankSwift ? `SWIFT / BIC : ${finSettings.bankSwift}` : null,
+      ].filter(Boolean);
+      const bankStr = bankLines.join('\n');
+      doc
+        .font(FONT_MONO)
+        .fontSize(7.5)
+        .fillColor(COLORS.slate700)
+        .text(bankStr, margin, leftY, { width: leftWidth, lineGap: 1.5 });
+      leftY += doc.heightOfString(bankStr, { width: leftWidth }) + 10;
+    }
+
+    if (invoice.observations) {
+      doc
+        .font(FONT_BOLD)
+        .fontSize(8.5)
+        .fillColor(COLORS.navy)
+        .text('Observations :', margin, leftY);
+      leftY += 12;
+      doc
+        .font(FONT_REGULAR)
+        .fontSize(8)
+        .fillColor(COLORS.slate700)
+        .text(invoice.observations, margin, leftY, { width: leftWidth });
+    }
+
+    // Summary box on right
+    const summaryRows: Array<{ label: string; value: string; bold?: boolean }> = [
+      { label: 'Total HT brut', value: formatMadPdf(invoice.subtotalHt, currency) },
+    ];
+    if (invoice.discountAmount > 0) {
+      summaryRows.push({
+        label: 'Remises accordées',
+        value: `- ${formatMadPdf(invoice.discountAmount, currency)}`,
+      });
+    }
+    summaryRows.push({
+      label: 'Base imposable HT',
+      value: formatMadPdf(invoice.taxableBase, currency),
+    });
+    summaryRows.push({
+      label: 'TVA',
+      value: formatMadPdf(invoice.tvaAmount, currency),
+    });
+    summaryRows.push({
+      label: 'Total TTC',
+      value: formatMadPdf(invoice.totalTtc, currency),
+      bold: true,
+    });
+    summaryRows.push({
+      label: 'Montant payé',
+      value: formatMadPdf(invoice.amountPaid, currency),
+    });
+    summaryRows.push({
+      label: 'Reste à payer',
+      value: formatMadPdf(invoice.remainingBalance, currency),
+      bold: true,
+    });
+
+    const boxH = summaryRows.length * 19 + 14;
+    doc
+      .roundedRect(rightX, y, rightW, boxH, 4)
+      .lineWidth(0.75)
+      .strokeColor(COLORS.slate200)
+      .fillAndStroke(COLORS.slate50, COLORS.slate200);
+
+    let sy = y + 9;
+    for (let idx = 0; idx < summaryRows.length; idx++) {
+      const sr = summaryRows[idx];
+      if (sr.bold && idx === summaryRows.length - 3) {
+        doc
+          .moveTo(rightX + 8, sy - 3)
+          .lineTo(rightX + rightW - 8, sy - 3)
+          .lineWidth(0.75)
+          .strokeColor(COLORS.gold)
+          .stroke();
+      }
+      doc
+        .font(sr.bold ? FONT_BOLD : FONT_REGULAR)
+        .fontSize(sr.bold ? 9 : 8.2)
+        .fillColor(sr.bold ? COLORS.navy : COLORS.slate700)
+        .text(sr.label, rightX + 10, sy, { width: rightW / 2 });
+      doc
+        .font(sr.bold ? FONT_BOLD : FONT_MONO)
+        .fontSize(sr.bold ? 9 : 8.2)
+        .fillColor(sr.bold ? COLORS.navy : COLORS.slate900)
+        .text(sr.value, rightX + rightW / 2 - 4, sy, {
+          width: rightW / 2 - 6,
+          align: 'right',
+        });
+      sy += 19;
+    }
+
+    applyPageFooters(ctx, settings, finSettings, `Facture ${invoice.reference}`);
+    doc.end();
+  });
+}
+
+// ================= 2. REÇU DE PAIEMENT PDF =================
+export async function generatePaymentReceiptPdfBuffer(
+  payment: PaymentDto,
+  settings: BusinessSettingsDto,
+  finSettings: FinancialSettingsDto
+): Promise<Buffer> {
+  const { doc, chunks, ctx } = createStyledPdfDoc({
+    title: `Reçu de paiement ${payment.receiptReference} - ${settings.cabinetName}`,
+    author: settings.cabinetName,
+    subject: `Reçu de paiement ${payment.receiptReference}`,
+  });
+
+  return new Promise((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const { FONT_REGULAR, FONT_BOLD, FONT_MONO, margin, contentWidth } = ctx;
+    const currency = finSettings.currencyDisplay === 'MAD' ? 'DH' : finSettings.currencyDisplay;
+
+    drawCabinetHeader(
+      ctx,
+      settings,
+      finSettings,
+      'REÇU DE PAIEMENT',
+      payment.receiptReference,
+      [
+        `Date d’encaissement : ${formatDateFr(payment.paymentDate)}`,
+        `Facture concernée : ${payment.invoiceReference}`,
+        `Mode : ${payment.paymentMethod}`,
+      ]
+    );
+
+    let y = 140;
+
+    doc
+      .roundedRect(margin, y, contentWidth, 72, 4)
+      .lineWidth(1)
+      .strokeColor(COLORS.gold)
+      .fillAndStroke('#F8FAFC', COLORS.gold);
+
+    doc
+      .font(FONT_BOLD)
+      .fontSize(9)
+      .fillColor(COLORS.slate500)
+      .text('MONTANT ENCAISSÉ', margin + 16, y + 14);
+
+    doc
+      .font(FONT_MONO)
+      .fontSize(20)
+      .fillColor(COLORS.navy)
+      .text(formatMadPdf(payment.amount, currency), margin + 16, y + 32);
+
+    doc
+      .font(FONT_BOLD)
+      .fontSize(9)
+      .fillColor(COLORS.emerald700)
+      .text('RÈGLEMENT ENREGISTRÉ', margin + 260, y + 28, {
+        width: contentWidth - 276,
+        align: 'right',
+      });
+
+    y += 96;
+
+    const details: Array<[string, string]> = [
+      ['Client / Entreprise', `${payment.companyName} (IF : ${payment.companyIf})`],
+      ['Numéro de reçu', payment.receiptReference],
+      ['Facture rattachée', payment.invoiceReference],
+      ['Date du paiement', formatDateFr(payment.paymentDate)],
+      ['Mode de règlement', payment.paymentMethod],
+      ['Référence bancaire / chèque', payment.paymentReference || '—'],
+      ['Montant total facture TTC', formatMadPdf(payment.invoiceTotalTtc, currency)],
+      ['Solde restant dû sur facture', formatMadPdf(payment.invoiceRemainingBalance, currency)],
+      ['Statut actuel de la facture', payment.invoiceStatus],
+    ];
+    if (payment.observation) {
+      details.push(['Observation', payment.observation]);
+    }
+
+    doc
+      .font(FONT_BOLD)
+      .fontSize(10)
+      .fillColor(COLORS.navy)
+      .text('Détails du règlement', margin, y);
+    y += 18;
+
+    for (let i = 0; i < details.length; i++) {
+      const [label, val] = details[i];
+      if (i % 2 === 0) {
+        doc.rect(margin, y, contentWidth, 24).fill(COLORS.slate50);
+      }
+      doc
+        .font(FONT_BOLD)
+        .fontSize(8.5)
+        .fillColor(COLORS.slate700)
+        .text(label, margin + 10, y + 7, { width: 200 });
+      doc
+        .font(FONT_REGULAR)
+        .fontSize(8.5)
+        .fillColor(COLORS.slate900)
+        .text(val, margin + 215, y + 7, { width: contentWidth - 225 });
+      doc
+        .moveTo(margin, y + 24)
+        .lineTo(margin + contentWidth, y + 24)
+        .lineWidth(0.5)
+        .strokeColor(COLORS.slate200)
+        .stroke();
+      y += 24;
+    }
+
+    y += 28;
+    doc
+      .font(FONT_REGULAR)
+      .fontSize(8.5)
+      .fillColor(COLORS.slate500)
+      .text(
+        `Document délivré par ${settings.cabinetName || 'SMART COMPTA'} pour valoir justificatif de règlement.`,
+        margin,
+        y,
+        { width: contentWidth }
+      );
+
+    applyPageFooters(
+      ctx,
+      settings,
+      finSettings,
+      `Reçu ${payment.receiptReference}`
+    );
+    doc.end();
+  });
+}
+
+// ================= 3. ÉTAT DES HONORAIRES PDF =================
+export async function generateClientFeesReportPdfBuffer(
+  company: {
+    companyName: string;
+    legalForm: string;
+    ifNumber: string;
+    iceNumber: string | null;
+    city: string | null;
+  },
+  fees: ClientFeeDto[],
+  settings: BusinessSettingsDto,
+  finSettings: FinancialSettingsDto
+): Promise<Buffer> {
+  const { doc, chunks, ctx } = createStyledPdfDoc({
+    title: `État des honoraires - ${company.companyName}`,
+    author: settings.cabinetName,
+    subject: `État des honoraires - ${company.companyName}`,
+  });
+
+  return new Promise((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const { FONT_REGULAR, FONT_BOLD, FONT_MONO, margin, contentWidth, pageHeight } =
+      ctx;
+    const currency = finSettings.currencyDisplay === 'MAD' ? 'DH' : finSettings.currencyDisplay;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const refLabel = `${finSettings.feeReportPrefix}-${todayIso.slice(0, 4)}`;
+
+    drawCabinetHeader(ctx, settings, finSettings, 'ÉTAT DES HONORAIRES', refLabel, [
+      `Client : ${company.companyName}`,
+      `IF : ${company.ifNumber}`,
+      `Édité le : ${formatDateFr(todayIso)}`,
+    ]);
+
+    let y = 132;
+    doc
+      .font(FONT_BOLD)
+      .fontSize(10)
+      .fillColor(COLORS.navy)
+      .text(`Convention et barème d’honoraires — ${company.companyName}`, margin, y);
+    y += 18;
+
+    const colLabel = 195;
+    const colFreq = 75;
+    const colPeriod = 95;
+    const colHt = 65;
+    const colTtc = contentWidth - colLabel - colFreq - colPeriod - colHt;
+
+    const drawHeader = (topY: number) => {
+      doc.rect(margin, topY, contentWidth, 22).fill(COLORS.navy);
+      doc
+        .font(FONT_BOLD)
+        .fontSize(8)
+        .fillColor(COLORS.white)
+        .text('Prestation / Honoraire', margin + 8, topY + 7, { width: colLabel - 8 })
+        .text('Fréquence', margin + colLabel, topY + 7, { width: colFreq })
+        .text('Période', margin + colLabel + colFreq, topY + 7, { width: colPeriod })
+        .text('Montant HT', margin + colLabel + colFreq + colPeriod, topY + 7, {
+          width: colHt - 4,
+          align: 'right',
+        })
+        .text(
+          'Montant TTC',
+          margin + colLabel + colFreq + colPeriod + colHt,
+          topY + 7,
+          { width: colTtc - 8, align: 'right' }
+        );
+      return topY + 22;
+    };
+
+    y = drawHeader(y);
+
+    if (fees.length === 0) {
+      doc
+        .font(FONT_REGULAR)
+        .fontSize(9)
+        .fillColor(COLORS.slate500)
+        .text('Aucun honoraire configuré pour ce client.', margin, y + 16);
+    } else {
+      for (let i = 0; i < fees.length; i++) {
+        const fee = fees[i];
+        const rowH = 30;
+        if (y + rowH > pageHeight - 80) {
+          doc.addPage();
+          y = drawHeader(40);
+        }
+        if (i % 2 === 1) {
+          doc.rect(margin, y, contentWidth, rowH).fill(COLORS.slate50);
+        }
+        doc
+          .font(FONT_BOLD)
+          .fontSize(8.2)
+          .fillColor(COLORS.slate900)
+          .text(
+            `${fee.label}${fee.isActive ? '' : ' (Inactif)'}`,
+            margin + 8,
+            y + 6,
+            { width: colLabel - 10 }
+          );
+        doc
+          .font(FONT_REGULAR)
+          .fontSize(8)
+          .fillColor(COLORS.slate700)
+          .text(formatFrequencyLabel(fee.billingFrequency), margin + colLabel, y + 9, {
+            width: colFreq,
+          })
+          .text(
+            `${formatDateFr(fee.startDate)}${fee.endDate ? ` → ${formatDateFr(fee.endDate)}` : ''}`,
+            margin + colLabel + colFreq,
+            y + 9,
+            { width: colPeriod }
+          );
+        doc
+          .font(FONT_MONO)
+          .fontSize(8)
+          .fillColor(COLORS.slate900)
+          .text(
+            formatMadPdf(fee.amountHt, currency),
+            margin + colLabel + colFreq + colPeriod,
+            y + 9,
+            { width: colHt - 4, align: 'right' }
+          )
+          .font(FONT_BOLD)
+          .text(
+            formatMadPdf(fee.amountTtc, currency),
+            margin + colLabel + colFreq + colPeriod + colHt,
+            y + 9,
+            { width: colTtc - 8, align: 'right' }
+          );
+        doc
+          .moveTo(margin, y + rowH)
+          .lineTo(margin + contentWidth, y + rowH)
+          .lineWidth(0.5)
+          .strokeColor(COLORS.slate200)
+          .stroke();
+        y += rowH;
+      }
+    }
+
+    applyPageFooters(ctx, settings, finSettings, `État des honoraires - ${company.companyName}`);
+    doc.end();
+  });
+}
+
+// ================= 4. RELEVÉ DE COMPTE CLIENT PDF =================
+export async function generateClientStatementPdfBuffer(
+  company: {
+    companyName: string;
+    legalForm: string;
+    ifNumber: string;
+    iceNumber: string | null;
+    city: string | null;
+  },
+  invoices: InvoiceDto[],
+  payments: PaymentDto[],
+  settings: BusinessSettingsDto,
+  finSettings: FinancialSettingsDto
+): Promise<Buffer> {
+  const { doc, chunks, ctx } = createStyledPdfDoc({
+    title: `Relevé de compte client - ${company.companyName}`,
+    author: settings.cabinetName,
+    subject: `Relevé de compte - ${company.companyName}`,
+  });
+
+  return new Promise((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const { FONT_REGULAR, FONT_BOLD, FONT_MONO, margin, contentWidth, pageHeight } =
+      ctx;
+    const currency = finSettings.currencyDisplay === 'MAD' ? 'DH' : finSettings.currencyDisplay;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const refLabel = `${finSettings.statementPrefix}-${todayIso.slice(0, 4)}`;
+
+    drawCabinetHeader(ctx, settings, finSettings, 'RELEVÉ DE COMPTE', refLabel, [
+      `Client : ${company.companyName}`,
+      `IF : ${company.ifNumber}`,
+      `Arrêté au : ${formatDateFr(todayIso)}`,
+    ]);
+
+    const activeInvoices = invoices.filter(
+      (i) => i.status !== 'Brouillon' && i.status !== 'Annulée'
+    );
+    const totalInvoiced = activeInvoices.reduce((s, i) => s + i.totalTtc, 0);
+    const totalPaid = payments
+      .filter((p) => !p.isVoided)
+      .reduce((s, p) => s + p.amount, 0);
+    const totalRemaining = activeInvoices.reduce(
+      (s, i) => s + i.remainingBalance,
+      0
+    );
+
+    let y = 132;
+    const cardW = (contentWidth - 20) / 3;
+    const cards = [
+      { label: 'Total facturé TTC', value: formatMadPdf(totalInvoiced, currency) },
+      { label: 'Total encaissé', value: formatMadPdf(totalPaid, currency) },
+      { label: 'Solde restant dû', value: formatMadPdf(totalRemaining, currency) },
+    ];
+    cards.forEach((c, idx) => {
+      const cx = margin + idx * (cardW + 10);
+      doc
+        .roundedRect(cx, y, cardW, 48, 4)
+        .lineWidth(0.75)
+        .strokeColor(idx === 2 ? COLORS.gold : COLORS.slate200)
+        .fillAndStroke(COLORS.slate50, idx === 2 ? COLORS.gold : COLORS.slate200);
+      doc
+        .font(FONT_REGULAR)
+        .fontSize(8)
+        .fillColor(COLORS.slate500)
+        .text(c.label, cx + 10, y + 9, { width: cardW - 20 });
+      doc
+        .font(FONT_MONO)
+        .fontSize(11)
+        .fillColor(COLORS.navy)
+        .text(c.value, cx + 10, y + 24, { width: cardW - 20 });
+    });
+
+    y += 66;
+
+    doc
+      .font(FONT_BOLD)
+      .fontSize(10)
+      .fillColor(COLORS.navy)
+      .text('Situation des factures', margin, y);
+    y += 16;
+
+    const cRef = 95;
+    const cDate = 68;
+    const cDue = 68;
+    const cStat = 90;
+    const cTtc = 64;
+    const cPaid = 64;
+    const cRem = contentWidth - cRef - cDate - cDue - cStat - cTtc - cPaid;
+
+    doc.rect(margin, y, contentWidth, 20).fill(COLORS.navy);
+    doc
+      .font(FONT_BOLD)
+      .fontSize(7.5)
+      .fillColor(COLORS.white)
+      .text('Facture', margin + 6, y + 6, { width: cRef })
+      .text('Émission', margin + cRef, y + 6, { width: cDate })
+      .text('Échéance', margin + cRef + cDate, y + 6, { width: cDue })
+      .text('Statut', margin + cRef + cDate + cDue, y + 6, { width: cStat })
+      .text('Total TTC', margin + cRef + cDate + cDue + cStat, y + 6, {
+        width: cTtc - 2,
+        align: 'right',
+      })
+      .text('Payé', margin + cRef + cDate + cDue + cStat + cTtc, y + 6, {
+        width: cPaid - 2,
+        align: 'right',
+      })
+      .text(
+        'Reste',
+        margin + cRef + cDate + cDue + cStat + cTtc + cPaid,
+        y + 6,
+        { width: cRem - 6, align: 'right' }
+      );
+    y += 20;
+
+    for (let i = 0; i < activeInvoices.length; i++) {
+      const inv = activeInvoices[i];
+      if (y + 22 > pageHeight - 90) {
+        doc.addPage();
+        y = 40;
+      }
+      if (i % 2 === 1) {
+        doc.rect(margin, y, contentWidth, 22).fill(COLORS.slate50);
+      }
+      doc
+        .font(FONT_MONO)
+        .fontSize(7.5)
+        .fillColor(COLORS.slate900)
+        .text(inv.reference, margin + 6, y + 7, { width: cRef - 4 })
+        .text(formatDateFr(inv.issueDate), margin + cRef, y + 7, { width: cDate })
+        .text(formatDateFr(inv.dueDate), margin + cRef + cDate, y + 7, { width: cDue })
+        .font(FONT_REGULAR)
+        .text(inv.status, margin + cRef + cDate + cDue, y + 7, { width: cStat })
+        .font(FONT_MONO)
+        .text(
+          formatMadPdf(inv.totalTtc, currency),
+          margin + cRef + cDate + cDue + cStat,
+          y + 7,
+          { width: cTtc - 2, align: 'right' }
+        )
+        .text(
+          formatMadPdf(inv.amountPaid, currency),
+          margin + cRef + cDate + cDue + cStat + cTtc,
+          y + 7,
+          { width: cPaid - 2, align: 'right' }
+        )
+        .font(FONT_BOLD)
+        .text(
+          formatMadPdf(inv.remainingBalance, currency),
+          margin + cRef + cDate + cDue + cStat + cTtc + cPaid,
+          y + 7,
+          { width: cRem - 6, align: 'right' }
+        );
+      y += 22;
+    }
+
+    y += 20;
+    if (y > pageHeight - 120) {
+      doc.addPage();
+      y = 40;
+    }
+    doc
+      .font(FONT_BOLD)
+      .fontSize(10)
+      .fillColor(COLORS.navy)
+      .text('Historique des paiements reçus', margin, y);
+    y += 16;
+
+    const activePayments = payments.filter((p) => !p.isVoided);
+    if (activePayments.length === 0) {
+      doc
+        .font(FONT_REGULAR)
+        .fontSize(8.5)
+        .fillColor(COLORS.slate500)
+        .text('Aucun paiement enregistré à ce jour.', margin, y);
+    } else {
+      for (const p of activePayments) {
+        if (y + 18 > pageHeight - 70) {
+          doc.addPage();
+          y = 40;
+        }
+        doc
+          .font(FONT_MONO)
+          .fontSize(8)
+          .fillColor(COLORS.slate700)
+          .text(
+            `${formatDateFr(p.paymentDate)} · ${p.receiptReference} (${p.invoiceReference}) · ${p.paymentMethod}${p.paymentReference ? ` [${p.paymentReference}]` : ''}`,
+            margin,
+            y,
+            { width: contentWidth - 110 }
+          )
+          .font(FONT_BOLD)
+          .fillColor(COLORS.navy)
+          .text(
+            formatMadPdf(p.amount, currency),
+            margin + contentWidth - 105,
+            y,
+            { width: 105, align: 'right' }
+          );
+        y += 18;
+      }
+    }
+
+    applyPageFooters(ctx, settings, finSettings, `Relevé client - ${company.companyName}`);
+    doc.end();
+  });
+}

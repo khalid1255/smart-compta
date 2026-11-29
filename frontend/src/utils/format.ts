@@ -1,0 +1,144 @@
+const CASABLANCA_TZ = 'Africa/Casablanca';
+
+export function formatMad(amount: number): string {
+  return (
+    new Intl.NumberFormat('fr-MA', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount) + ' DH'
+  );
+}
+
+export function formatDateTimeCasablanca(isoOrSqliteDate: string | null | undefined): string {
+  if (!isoOrSqliteDate) return '—';
+  // SQLite datetime('now') produces 'YYYY-MM-DD HH:MM:SS' in UTC
+  const normalized = isoOrSqliteDate.includes('T')
+    ? isoOrSqliteDate
+    : isoOrSqliteDate.replace(' ', 'T') + 'Z';
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return isoOrSqliteDate;
+
+  return new Intl.DateTimeFormat('fr-MA', {
+    timeZone: CASABLANCA_TZ,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
+export function formatDateCasablanca(dateString: string | null | undefined): string {
+  if (!dateString) return '—';
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return dateString;
+  return new Intl.DateTimeFormat('fr-MA', {
+    timeZone: CASABLANCA_TZ,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(date);
+}
+
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  ADMIN_BOOTSTRAP: 'Initialisation du compte administrateur',
+  ADMIN_LOGIN_SUCCESS: 'Connexion administrateur réussie',
+  ADMIN_LOGIN_FAILED: 'Tentative de connexion administrateur échouée',
+  CLIENT_LOGIN_SUCCESS: 'Connexion espace entreprise réussie',
+  CLIENT_LOGIN_FAILED: 'Tentative de connexion entreprise échouée',
+  CLIENT_LOGIN_BLOCKED_SUSPENDED: 'Connexion bloquée (compte suspendu)',
+  CLIENT_CREATE: 'Création dossier entreprise',
+  CLIENT_UPDATE: 'Mise à jour fiche entreprise',
+  CLIENT_ACTIVATE: 'Réactivation compte entreprise',
+  CLIENT_SUSPEND: 'Suspension compte entreprise',
+  CLIENT_ACCESS_CODE_RESET: "Réinitialisation du code d'accès client",
+  CLIENT_ARCHIVE: 'Archivage dossier entreprise',
+  CLIENT_DELETE: 'Suppression définitive dossier entreprise',
+  DOCUMENT_CATEGORY_CREATE: 'Création catégorie documentaire',
+  DOCUMENT_UPLOAD: 'Téléversement de document',
+  DOCUMENT_UPDATE: 'Modification métadonnées document',
+  DOCUMENT_DELETE: 'Suppression de document',
+  DEADLINE_CREATE: 'Création échéance fiscale',
+  DEADLINE_UPDATE: 'Modification échéance fiscale',
+  DEADLINE_STATUS_CHANGE: "Changement statut d'échéance fiscale",
+  DEADLINE_DUPLICATE: 'Duplication échéance fiscale',
+  DEADLINE_DELETE: 'Suppression échéance fiscale',
+  TAX_TEMPLATE_CREATE: 'Création modèle fiscal récurrent',
+  TAX_TEMPLATE_UPDATE: 'Modification modèle fiscal récurrent',
+  TAX_TEMPLATE_DELETE: 'Suppression modèle fiscal récurrent',
+  TAX_TEMPLATE_GENERATE: 'Génération échéances depuis modèle',
+  REMINDER_SETTING_UPDATE: 'Configuration règle de rappel fiscal',
+  REMINDER_AUTOMATION_RUN: 'Exécution moteur de rappels fiscaux',
+  REMINDER_LOG_TREATED: 'Traitement manuel d’un rappel fiscal',
+  NOTIFICATION_MARK_READ: 'Lecture notification fiscale',
+  NOTIFICATIONS_READ_ALL: 'Lecture groupée des notifications',
+  CATALOG_CATEGORY_CREATE: 'Création catégorie du catalogue',
+  CATALOG_CATEGORY_UPDATE: 'Modification catégorie du catalogue',
+  CATALOG_CATEGORY_DELETE: 'Suppression catégorie du catalogue',
+  CATALOG_SERVICE_CREATE: 'Ajout prestation au catalogue',
+  CATALOG_SERVICE_UPDATE: 'Modification prestation du catalogue',
+  CATALOG_SERVICE_ARCHIVE: 'Archivage prestation du catalogue',
+  CATALOG_SERVICE_RESTORE: 'Restauration prestation du catalogue',
+  CATALOG_SERVICE_DELETE: 'Suppression prestation du catalogue',
+  SETTINGS_UPDATE: 'Mise à jour paramètres du cabinet',
+  QUOTATION_CREATE: 'Création de devis',
+  QUOTATION_UPDATE: 'Modification de devis brouillon',
+  QUOTATION_STATUS_CHANGE: 'Changement de statut de devis',
+  QUOTATION_DUPLICATE: 'Duplication de devis',
+  QUOTATION_DELETE: 'Suppression de devis brouillon',
+  AI_SETTINGS_UPDATE: "Mise à jour configuration de l'Assistant IA",
+  AI_DOCUMENT_ANALYSIS: 'Analyse de document via Assistant IA',
+  FIN_SETTINGS_UPDATE: 'Mise à jour des paramètres financiers',
+  CASH_INITIAL_BALANCE_UPDATE: 'Modification du solde initial de trésorerie',
+  EXPENSE_CATEGORY_CREATE: 'Création catégorie de dépense',
+  EXPENSE_CATEGORY_UPDATE: 'Renommage catégorie de dépense',
+  EXPENSE_CATEGORY_DELETE: 'Suppression catégorie de dépense',
+  CLIENT_FEE_CREATE: 'Création honoraire client',
+  CLIENT_FEE_UPDATE: 'Modification honoraire client',
+  INVOICE_CREATE: 'Création de facture client',
+  INVOICE_UPDATE: 'Modification de facture brouillon',
+  INVOICE_ISSUED_UPDATE: 'Modification contrôlée de facture émise',
+  INVOICE_STATUS_CHANGE: 'Changement de statut de facture',
+  INVOICE_DUPLICATE: 'Duplication de facture',
+  INVOICE_CANCEL: 'Annulation de facture client',
+  PAYMENT_RECORD: 'Enregistrement de paiement client',
+  PAYMENT_VOID: 'Annulation d’un paiement client',
+  PAYMENT_REMINDER_PREPARE: 'Préparation relance client',
+  PAYMENT_REMINDER_COMPLETE: 'Traitement de relance client',
+  EXPENSE_CREATE: 'Enregistrement de dépense cabinet',
+  EXPENSE_UPDATE: 'Modification de dépense cabinet',
+  EXPENSE_DELETE: 'Suppression de dépense cabinet',
+  CASH_CORRECTION: 'Correction manuelle de trésorerie',
+  LOGOUT: 'Déconnexion de session',
+};
+
+export function formatAuditAction(action: string): string {
+  return AUDIT_ACTION_LABELS[action] || action;
+}
+
+export function formatFeeFrequency(freq: string): string {
+  const labels: Record<string, string> = {
+    MONTHLY: 'Mensuel',
+    QUARTERLY: 'Trimestriel',
+    ANNUAL: 'Annuel',
+    PONCTUEL: 'Ponctuel',
+    CUSTOM: 'Personnalisé',
+  };
+  return labels[freq] || freq;
+}
+
+export function formatPricingMode(mode: string): string {
+  const labels: Record<string, string> = {
+    FIXED: 'Prix fixe',
+    VARIABLE: 'Prix variable',
+    ON_REQUEST: 'Prix sur demande',
+    MANUAL: 'Prix personnalisé par devis',
+  };
+  return labels[mode] || mode;
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} o`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} Ko`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} Mo`;
+}

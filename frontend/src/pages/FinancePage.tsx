@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useState } from 'react';
+import { apiRequest } from '../services/api';
+import type { FinancialCompanyOption, InvoiceDto } from '../types/finance';
+import { FinanceDashboardTab } from '../components/finance/FinanceDashboardTab';
+import { ClientFeesTab } from '../components/finance/ClientFeesTab';
+import { InvoicesTab } from '../components/finance/InvoicesTab';
+import { PaymentsTab } from '../components/finance/PaymentsTab';
+import { PaymentRemindersTab } from '../components/finance/PaymentRemindersTab';
+import { ExpensesTab } from '../components/finance/ExpensesTab';
+import { TreasuryTab } from '../components/finance/TreasuryTab';
+import { FinanceSettingsTab } from '../components/finance/FinanceSettingsTab';
+
+type FinanceTabId =
+  | 'dashboard'
+  | 'fees'
+  | 'invoices'
+  | 'payments'
+  | 'reminders'
+  | 'expenses'
+  | 'treasury'
+  | 'settings';
+
+const TABS: Array<{ id: FinanceTabId; label: string }> = [
+  { id: 'dashboard', label: 'Tableau financier' },
+  { id: 'fees', label: 'Honoraires clients' },
+  { id: 'invoices', label: 'Facturation' },
+  { id: 'payments', label: 'Paiements' },
+  { id: 'reminders', label: 'Relances clients' },
+  { id: 'expenses', label: 'Dépenses cabinet' },
+  { id: 'treasury', label: 'Trésorerie' },
+  { id: 'settings', label: 'Paramètres' },
+];
+
+export function FinancePage() {
+  const [activeTab, setActiveTab] = useState<FinanceTabId>('dashboard');
+  const [companies, setCompanies] = useState<FinancialCompanyOption[]>([]);
+  const [quickPayInvoice, setQuickPayInvoice] = useState<InvoiceDto | null>(
+    null
+  );
+
+  const loadCompanies = useCallback(() => {
+    apiRequest<{ items: FinancialCompanyOption[] }>(
+      '/api/admin/companies?pageSize=200'
+    )
+      .then((res) => setCompanies(res.items || []))
+      .catch(() => setCompanies([]));
+  }, []);
+
+  useEffect(() => {
+    loadCompanies();
+  }, [loadCompanies]);
+
+  const handleQuickRecordPayment = (invoice: InvoiceDto) => {
+    setQuickPayInvoice(invoice);
+    setActiveTab('payments');
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Sub-navigation bar */}
+      <div className="bg-white border border-slate-200 rounded-lg p-2 flex flex-wrap gap-1">
+        {TABS.map((t) => {
+          const isActive = t.id === activeTab;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              className={`px-3.5 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                isActive
+                  ? 'bg-navy-900 text-white'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === 'dashboard' && (
+        <FinanceDashboardTab
+          onOpenInvoices={() => setActiveTab('invoices')}
+          onOpenReminders={() => setActiveTab('reminders')}
+        />
+      )}
+      {activeTab === 'fees' && <ClientFeesTab companies={companies} />}
+      {activeTab === 'invoices' && (
+        <InvoicesTab
+          companies={companies}
+          onQuickRecordPayment={handleQuickRecordPayment}
+        />
+      )}
+      {activeTab === 'payments' && (
+        <PaymentsTab
+          initialInvoiceForPayment={quickPayInvoice}
+          onClearInitialInvoice={() => setQuickPayInvoice(null)}
+        />
+      )}
+      {activeTab === 'reminders' && <PaymentRemindersTab />}
+      {activeTab === 'expenses' && <ExpensesTab />}
+      {activeTab === 'treasury' && <TreasuryTab />}
+      {activeTab === 'settings' && <FinanceSettingsTab />}
+    </div>
+  );
+}

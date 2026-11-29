@@ -1,0 +1,70 @@
+import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import { createApiApp } from './backend/src/app.ts';
+import { getAppConfig } from './backend/src/config/env.ts';
+import { initDatabase } from './backend/src/database/connection.ts';
+import { runMigrations } from './backend/src/database/migrations/index.ts';
+import { purgeExpiredSessions } from './backend/src/services/auth.service.ts';
+import { runReminderAutomation } from './backend/src/services/taxReminders.service.ts';
+
+async function startServer() {
+  const config = getAppConfig();
+  const db = initDatabase(config.dbPath);
+  runMigrations(db);
+  purgeExpiredSessions();
+  try {
+    runReminderAutomation();
+  } catch {
+    // Do not block server boot on transient reminder sweep issue
+  }
+
+  const app = createApiApp();
+
+  if (config.nodeEnv !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
+  }
+
+  // Periodic cleanup of expired sessions every hour
+  setInterval(() => {
+    try {
+      purgeExpiredSessions();
+    } catch {
+      // Ignore transient errors
+    }
+  }, 60 * 60 * 1000).unref();
+
+  // Periodic Phase 6 reminder & overdue automation sweep every 15 minutes
+  setInterval(() => {
+    try {
+      runReminderAutomation();
+    } catch {
+      // Ignore transient errors
+    }
+  }, 15 * 60 * 1000).unref();
+
+  app.listen(config.port, '0.0.0.0', () => {
+    console.log(
+      `SMART COMPTA serveur démarré sur http://0.0.0.0:${config.port} (${config.nodeEnv})`
+    );
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Échec du démarrage du serveur SMART COMPTA:', err);
+  process.exit(1);
+});
