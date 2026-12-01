@@ -1,22 +1,24 @@
-# Configuration Fly.io pour SMART COMPTA (1 seule Machine + Fly Volume persistant sur /data)
+# fly.toml app configuration file generated for smart-compta on 2026-12-01T19:21:08Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
 app = 'smart-compta'
 primary_region = 'cdg'
 kill_signal = 'SIGTERM'
 kill_timeout = '10s'
 
 [build]
+[deploy]
+  strategy = 'immediate'
 
 [env]
+  DATA_DIR = '/data'
+  MAX_UPLOAD_SIZE_MB = '10'
   NODE_ENV = 'production'
   PORT = '3000'
-  DATA_DIR = '/data'
-  TZ = 'Africa/Casablanca'
   SESSION_TTL_HOURS = '12'
-  MAX_UPLOAD_SIZE_MB = '10'
-
-[deploy]
-  # Obligatoire avec un Fly Volume + SQLite WAL : arrêter l'ancienne Machine avant de démarrer la nouvelle
-  strategy = 'immediate'
+  TZ = 'Africa/Casablanca'
 
 [[mounts]]
   source = 'smart_compta_data'
@@ -37,10 +39,10 @@ kill_timeout = '10s'
     soft_limit = 80
 
   [[http_service.checks]]
-    grace_period = '15s'
     interval = '30s'
-    method = 'GET'
     timeout = '5s'
+    grace_period = '15s'
+    method = 'GET'
     path = '/api/health'
 
 [[vm]]
