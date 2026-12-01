@@ -58,12 +58,16 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    if (fs.existsSync(distDir)) {
-      app.use(express.static(distDir));
-      app.get('*', (_req, res) => {
-        res.sendFile(path.join(distDir, 'index.html'));
-      });
+    const indexHtmlPath = path.join(distDir, 'index.html');
+    if (!fs.existsSync(indexHtmlPath)) {
+      throw new Error(
+        `Build frontend introuvable (${indexHtmlPath}). Exécutez le build avant de démarrer en production.`
+      );
     }
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(indexHtmlPath);
+    });
   }
 
   // Periodic cleanup of expired sessions every hour
@@ -84,11 +88,19 @@ async function startServer() {
     }
   }, 15 * 60 * 1000).unref();
 
+  let shuttingDown = false;
   const shutdown = () => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
     httpServer.close(() => {
       closeDb();
       process.exit(0);
     });
+    if (typeof httpServer.closeIdleConnections === 'function') {
+      httpServer.closeIdleConnections();
+    }
     setTimeout(() => {
       closeDb();
       process.exit(0);
