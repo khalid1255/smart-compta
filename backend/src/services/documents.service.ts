@@ -4,6 +4,7 @@ import path from 'node:path';
 import { getAppConfig } from '../config/env.ts';
 import { getDb } from '../database/connection.ts';
 import { recordAuditLog } from './audit.service.ts';
+import { createNotification } from './notifications.service.ts';
 
 export class DocumentServiceError extends Error {
   statusCode: number;
@@ -27,6 +28,8 @@ export interface DocumentDto {
   mimeType: string;
   fileSize: number;
   uploadedByAdminId: number | null;
+  uploadedByRole: 'ADMIN' | 'CLIENT';
+  uploadedByCompanyId: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -172,6 +175,8 @@ function mapDocumentRow(row: {
   mime_type: string;
   file_size: number;
   uploaded_by_admin_id: number | null;
+  uploaded_by_role?: 'ADMIN' | 'CLIENT' | null;
+  uploaded_by_company_id?: number | null;
   created_at: string;
   updated_at: string;
 }): DocumentDto {
@@ -187,6 +192,8 @@ function mapDocumentRow(row: {
     mimeType: row.mime_type,
     fileSize: row.file_size,
     uploadedByAdminId: row.uploaded_by_admin_id,
+    uploadedByRole: row.uploaded_by_role === 'CLIENT' ? 'CLIENT' : 'ADMIN',
+    uploadedByCompanyId: row.uploaded_by_company_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -315,7 +322,8 @@ export function listAdminDocuments(
     .prepare(
       `SELECT d.id, d.company_id, c.company_name, c.if_number, d.title, d.category,
               d.description, d.original_filename, d.mime_type, d.file_size,
-              d.uploaded_by_admin_id, d.created_at, d.updated_at
+              d.uploaded_by_admin_id, d.uploaded_by_role, d.uploaded_by_company_id,
+              d.created_at, d.updated_at
        FROM documents d
        INNER JOIN companies c ON c.id = d.company_id
        ${whereSql}
@@ -351,11 +359,14 @@ export function uploadDocument(params: {
   category: string;
   description?: string | null;
   file: { originalname: string; mimetype: string; buffer: Buffer };
+  uploaderRole?: 'ADMIN' | 'CLIENT';
   actorId: number | null;
   actorLabel: string;
   ipAddress: string | null;
 }): DocumentDto {
   const db = getDb();
+  const uploaderRole: 'ADMIN' | 'CLIENT' =
+    params.uploaderRole === 'CLIENT' ? 'CLIENT' : 'ADMIN';
 
   const company = db
     .prepare(
@@ -367,6 +378,13 @@ export function uploadDocument(params: {
 
   if (!company) {
     throw new DocumentServiceError('Entreprise cible introuvable.', 404);
+  }
+
+  if (uploaderRole === 'CLIENT' && company.is_archived === 1) {
+    throw new DocumentServiceError(
+      'Compte entreprise archivé. Téléversement impossible.',
+      403
+    );
   }
 
   const inspected = validateAndInspectUpload(params.file);
@@ -392,8 +410,9 @@ export function uploadDocument(params: {
         .prepare(
           `INSERT INTO documents (
             company_id, title, category, description, original_filename,
-            stored_filename, mime_type, file_size, uploaded_by_admin_id
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            stored_filename, mime_type, file_size,
+            uploaded_by_admin_id, uploaded_by_role, uploaded_by_company_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           params.companyId,
@@ -404,17 +423,57 @@ export function uploadDocument(params: {
           storedFilename,
           inspected.canonicalMime,
           params.file.buffer.length,
-          params.actorId
+          uploaderRole === 'ADMIN' ? params.actorId : null,
+          uploaderRole,
+          uploaderRole === 'CLIENT' ? params.companyId : null
         );
 
-      return Number(res.lastInsertRowid);
+      const insertedId = Number(res.lastInsertRowid);
+
+      if (uploaderRole === 'CLIENT') {
+        createNotification({
+          recipientRole: 'ADMIN',
+          companyId: params.companyId,
+          eventType: 'DOCUMENT_UPLOADED',
+          entityType: 'DOCUMENT',
+          entityId: insertedId,
+          severity: 'INFO',
+          title: `Document client déposé : ${cleanTitle}`,
+          message: `${company.company_name} a déposé le document « ${cleanTitle} » (${cleanCategory}).`,
+        });
+
+        createNotification({
+          recipientRole: 'CLIENT',
+          companyId: params.companyId,
+          eventType: 'DOCUMENT_UPLOADED',
+          entityType: 'DOCUMENT',
+          entityId: insertedId,
+          severity: 'INFO',
+          title: `Document transmis : ${cleanTitle}`,
+          message: `Votre document « ${cleanTitle} » (${cleanCategory}) a bien été enregistré et transmis au cabinet.`,
+        });
+      } else {
+        createNotification({
+          recipientRole: 'CLIENT',
+          companyId: params.companyId,
+          eventType: 'DOCUMENT_UPLOADED',
+          entityType: 'DOCUMENT',
+          entityId: insertedId,
+          severity: 'INFO',
+          title: `Nouveau document disponible : ${cleanTitle}`,
+          message: `Le cabinet a mis à disposition le document « ${cleanTitle} » (${cleanCategory}).`,
+        });
+      }
+
+      return insertedId;
     })();
 
     recordAuditLog({
-      actorRole: 'ADMIN',
-      actorId: params.actorId,
+      actorRole: uploaderRole,
+      actorId: uploaderRole === 'ADMIN' ? params.actorId : params.companyId,
       actorLabel: params.actorLabel,
-      action: 'DOCUMENT_UPLOAD',
+      action:
+        uploaderRole === 'CLIENT' ? 'CLIENT_DOCUMENT_UPLOAD' : 'DOCUMENT_UPLOAD',
       targetType: 'company',
       targetId: params.companyId,
       details: {
@@ -423,6 +482,7 @@ export function uploadDocument(params: {
         category: cleanCategory,
         mimeType: inspected.canonicalMime,
         fileSize: params.file.buffer.length,
+        uploadedByRole: uploaderRole,
       },
       ipAddress: params.ipAddress,
     });
@@ -431,7 +491,8 @@ export function uploadDocument(params: {
       .prepare(
         `SELECT d.id, d.company_id, c.company_name, c.if_number, d.title, d.category,
                 d.description, d.original_filename, d.mime_type, d.file_size,
-                d.uploaded_by_admin_id, d.created_at, d.updated_at
+                d.uploaded_by_admin_id, d.uploaded_by_role, d.uploaded_by_company_id,
+                d.created_at, d.updated_at
          FROM documents d
          INNER JOIN companies c ON c.id = d.company_id
          WHERE d.id = ?`
@@ -445,6 +506,22 @@ export function uploadDocument(params: {
     }
     throw err;
   }
+}
+
+export function uploadClientDocument(params: {
+  companyId: number;
+  title: string;
+  category: string;
+  description?: string | null;
+  file: { originalname: string; mimetype: string; buffer: Buffer };
+  actorLabel: string;
+  ipAddress: string | null;
+}): DocumentDto {
+  return uploadDocument({
+    ...params,
+    uploaderRole: 'CLIENT',
+    actorId: null,
+  });
 }
 
 export function updateDocumentMetadata(params: {
@@ -519,7 +596,8 @@ export function updateDocumentMetadata(params: {
     .prepare(
       `SELECT d.id, d.company_id, c.company_name, c.if_number, d.title, d.category,
               d.description, d.original_filename, d.mime_type, d.file_size,
-              d.uploaded_by_admin_id, d.created_at, d.updated_at
+              d.uploaded_by_admin_id, d.uploaded_by_role, d.uploaded_by_company_id,
+              d.created_at, d.updated_at
        FROM documents d
        INNER JOIN companies c ON c.id = d.company_id
        WHERE d.id = ?`

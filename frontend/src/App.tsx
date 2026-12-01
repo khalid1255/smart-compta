@@ -9,9 +9,10 @@ import { DocumentsPage } from './pages/DocumentsPage';
 import { DeadlinesPage, type DeadlinesSubTab } from './pages/DeadlinesPage';
 import { CataloguePage } from './pages/CataloguePage';
 import { QuotationsPage } from './pages/QuotationsPage';
-import { FinancePage } from './pages/FinancePage';
+import { FinancePage, type FinanceTabId } from './pages/FinancePage';
 import { AssistantPage } from './pages/AssistantPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
+import { AdminSettingsPage } from './pages/AdminSettingsPage';
 import {
   ClientPortalPage,
   type ClientTabId,
@@ -27,6 +28,7 @@ const ADMIN_NAV: NavItem[] = [
   { id: 'finance', label: 'Gestion financière', icon: 'finance' },
   { id: 'assistant', label: 'Assistant IA', icon: 'assistant' },
   { id: 'audit', label: "Journal d'audit", icon: 'audit' },
+  { id: 'settings', label: 'Paramètres & Sauvegardes', icon: 'settings' },
 ];
 
 const BASE_CLIENT_NAV: NavItem[] = [
@@ -35,6 +37,7 @@ const BASE_CLIENT_NAV: NavItem[] = [
   { id: 'deadlines', label: 'Mes échéances fiscales', icon: 'deadlines' },
   { id: 'quotations', label: 'Mes devis', icon: 'quotations' },
   { id: 'invoices', label: 'Mes factures', icon: 'invoices' },
+  { id: 'notifications', label: 'Notifications', icon: 'notifications' },
 ];
 
 type AdminPageId =
@@ -46,18 +49,22 @@ type AdminPageId =
   | 'quotations'
   | 'finance'
   | 'assistant'
-  | 'audit';
+  | 'audit'
+  | 'settings';
 
 function AppShell() {
   const { session, loading, logout } = useAuth();
   const [adminPage, setAdminPage] = useState<AdminPageId>('dashboard');
   const [deadlinesSubTab, setDeadlinesSubTab] =
     useState<DeadlinesSubTab>('calendar');
+  const [financeSubTab, setFinanceSubTab] =
+    useState<FinanceTabId>('dashboard');
   const [focusDeadlineId, setFocusDeadlineId] = useState<number | null>(null);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
 
   const [clientTab, setClientTab] = useState<ClientTabId>('overview');
   const [clientAiEnabled, setClientAiEnabled] = useState(false);
+  const [clientUnreadCount, setClientUnreadCount] = useState(0);
 
   const refreshUnreadNotifications = useCallback(() => {
     if (session?.role !== 'ADMIN') return;
@@ -65,6 +72,15 @@ function AppShell() {
       '/api/admin/notifications?unreadOnly=true&limit=1'
     )
       .then((res) => setUnreadNotificationsCount(res.unreadCount))
+      .catch(() => {});
+  }, [session?.role]);
+
+  const refreshClientUnreadNotifications = useCallback(() => {
+    if (session?.role !== 'CLIENT') return;
+    apiRequest<{ unreadCount: number }>(
+      '/api/client/notifications?unreadOnly=true&limit=1'
+    )
+      .then((res) => setClientUnreadCount(res.unreadCount))
       .catch(() => {});
   }, [session?.role]);
 
@@ -80,17 +96,20 @@ function AppShell() {
         .catch(() => {
           if (active) setClientAiEnabled(false);
         });
+      refreshClientUnreadNotifications();
     } else if (session?.role === 'ADMIN') {
       setClientAiEnabled(false);
+      setClientUnreadCount(0);
       refreshUnreadNotifications();
     } else {
       setClientAiEnabled(false);
       setUnreadNotificationsCount(0);
+      setClientUnreadCount(0);
     }
     return () => {
       active = false;
     };
-  }, [session, refreshUnreadNotifications]);
+  }, [session, refreshUnreadNotifications, refreshClientUnreadNotifications]);
 
   if (loading) {
     return (
@@ -149,6 +168,10 @@ function AppShell() {
         title: "Journal d'audit et sécurité",
         breadcrumb: 'SMART COMPTA / Administration / Sécurité',
       },
+      settings: {
+        title: 'Paramètres, Exports & Sauvegardes',
+        breadcrumb: 'SMART COMPTA / Administration / Paramètres',
+      },
     };
 
     const meta = titles[adminPage];
@@ -162,6 +185,11 @@ function AppShell() {
       setAdminPage('deadlines');
     };
 
+    const openFinance = (subTab: FinanceTabId = 'dashboard') => {
+      setFinanceSubTab(subTab);
+      setAdminPage('finance');
+    };
+
     return (
       <Layout
         session={session}
@@ -173,6 +201,8 @@ function AppShell() {
           if (id === 'deadlines') {
             setDeadlinesSubTab('calendar');
             setFocusDeadlineId(null);
+          } else if (id === 'finance') {
+            setFinanceSubTab('dashboard');
           }
           setAdminPage(id as AdminPageId);
           refreshUnreadNotifications();
@@ -195,17 +225,22 @@ function AppShell() {
         ) : adminPage === 'catalog' ? (
           <CataloguePage />
         ) : adminPage === 'quotations' ? (
-          <QuotationsPage />
+          <QuotationsPage
+            onOpenInvoiceInFinance={() => openFinance('invoices')}
+          />
         ) : adminPage === 'finance' ? (
-          <FinancePage />
+          <FinancePage initialTab={financeSubTab} />
         ) : adminPage === 'assistant' ? (
           <AssistantPage />
         ) : adminPage === 'audit' ? (
           <AuditLogsPage />
+        ) : adminPage === 'settings' ? (
+          <AdminSettingsPage />
         ) : (
           <AdminDashboardPage
             onOpenAuditLogs={() => setAdminPage('audit')}
             onOpenDeadlines={openDeadlines}
+            onOpenFinance={openFinance}
           />
         )}
       </Layout>
@@ -241,6 +276,10 @@ function AppShell() {
         title: 'Mes factures & paiements',
         breadcrumb: `SMART COMPTA / ${session.user.companyName} / Facturation`,
       },
+      notifications: {
+        title: 'Mes notifications',
+        breadcrumb: `SMART COMPTA / ${session.user.companyName} / Notifications`,
+      },
       assistant: {
         title: 'Assistant Comptable IA',
         breadcrumb: `SMART COMPTA / ${session.user.companyName} / Assistant IA`,
@@ -256,10 +295,19 @@ function AppShell() {
       pageTitle={clientMeta.title}
       breadcrumb={clientMeta.breadcrumb}
       navItems={clientNav}
-      onNavigate={(id) => setClientTab(id as ClientTabId)}
+      onNavigate={(id) => {
+        setClientTab(id as ClientTabId);
+        refreshClientUnreadNotifications();
+      }}
       onLogout={logout}
+      unreadNotificationsCount={clientUnreadCount}
+      onOpenNotifications={() => setClientTab('notifications')}
     >
-      <ClientPortalPage activeTab={clientTab} onNavigateTab={setClientTab} />
+      <ClientPortalPage
+        activeTab={clientTab}
+        onNavigateTab={setClientTab}
+        onUnreadCountChange={setClientUnreadCount}
+      />
     </Layout>
   );
 }

@@ -4,6 +4,7 @@ import { csrfProtection } from './middleware/csrf.ts';
 import { attachAuthSession } from './middleware/auth.ts';
 import { createSecurityHeadersMiddleware } from './middleware/securityHeaders.ts';
 import { createAiRouter } from './routes/ai.routes.ts';
+import { createAdminToolsRouter } from './routes/adminTools.routes.ts';
 import { createAuthRouter } from './routes/auth.routes.ts';
 import { createCatalogRouter } from './routes/catalog.routes.ts';
 import { createClientsRouter } from './routes/clients.routes.ts';
@@ -60,6 +61,7 @@ export function createApiApp(options?: CreateAppOptions): Express {
       aiWindowMs: options?.aiWindowMs,
     })
   );
+  app.use('/api', createAdminToolsRouter());
 
   // Catch unknown /api routes with JSON 404
   app.use('/api', (_req, res) => {

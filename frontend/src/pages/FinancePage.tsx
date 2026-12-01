@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiRequest } from '../services/api';
+import { fetchAllFinanceClientOptions } from '../services/financeClients';
 import type { FinancialCompanyOption, InvoiceDto } from '../types/finance';
 import { FinanceDashboardTab } from '../components/finance/FinanceDashboardTab';
 import { ClientFeesTab } from '../components/finance/ClientFeesTab';
@@ -10,7 +10,7 @@ import { ExpensesTab } from '../components/finance/ExpensesTab';
 import { TreasuryTab } from '../components/finance/TreasuryTab';
 import { FinanceSettingsTab } from '../components/finance/FinanceSettingsTab';
 
-type FinanceTabId =
+export type FinanceTabId =
   | 'dashboard'
   | 'fees'
   | 'invoices'
@@ -31,23 +31,37 @@ const TABS: Array<{ id: FinanceTabId; label: string }> = [
   { id: 'settings', label: 'Paramètres' },
 ];
 
-export function FinancePage() {
-  const [activeTab, setActiveTab] = useState<FinanceTabId>('dashboard');
+export function FinancePage({
+  initialTab = 'dashboard',
+}: {
+  initialTab?: FinanceTabId;
+}) {
+  const [activeTab, setActiveTab] = useState<FinanceTabId>(initialTab);
   const [companies, setCompanies] = useState<FinancialCompanyOption[]>([]);
   const [quickPayInvoice, setQuickPayInvoice] = useState<InvoiceDto | null>(
     null
   );
 
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
   const loadCompanies = useCallback(() => {
-    apiRequest<{ items: FinancialCompanyOption[] }>(
-      '/api/admin/companies?pageSize=200'
-    )
-      .then((res) => setCompanies(res.items || []))
-      .catch(() => setCompanies([]));
+    let cancelled = false;
+    fetchAllFinanceClientOptions()
+      .then((items) => {
+        if (!cancelled) setCompanies(items);
+      })
+      .catch(() => {
+        if (!cancelled) setCompanies([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    loadCompanies();
+    return loadCompanies();
   }, [loadCompanies]);
 
   const handleQuickRecordPayment = (invoice: InvoiceDto) => {

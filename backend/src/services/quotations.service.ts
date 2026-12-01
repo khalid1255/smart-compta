@@ -2,6 +2,7 @@ import { getDb } from '../database/connection.ts';
 import { recordAuditLog } from './audit.service.ts';
 import type { PricingMode } from './catalog.service.ts';
 import { getCasablancaToday } from './deadlines.service.ts';
+import { createNotification } from './notifications.service.ts';
 import { getBusinessSettings } from './settings.service.ts';
 
 export class QuotationServiceError extends Error {
@@ -77,6 +78,14 @@ export interface QuotationItemDto {
   sortOrder: number;
 }
 
+export interface LinkedInvoiceSummary {
+  id: number;
+  reference: string;
+  status: string;
+  totalTtc: number;
+  issueDate: string;
+}
+
 export interface QuotationDto {
   id: number;
   reference: string;
@@ -101,6 +110,10 @@ export interface QuotationDto {
   conditions: string | null;
   notes: string | null;
   clientSnapshot: ClientSnapshot;
+  linkedInvoice: LinkedInvoiceSummary | null;
+  decisionStatus: string | null;
+  decisionAt: string | null;
+  decisionByCompanyId: number | null;
   createdByAdminId: number | null;
   createdAt: string;
   updatedAt: string;
@@ -521,6 +534,21 @@ function mapQuotationRow(
     conditions: row.conditions ?? null,
     notes: row.notes ?? null,
     clientSnapshot: snapshot,
+    linkedInvoice: row.linked_invoice_id
+      ? {
+          id: Number(row.linked_invoice_id),
+          reference: String(row.linked_invoice_reference),
+          status: String(row.linked_invoice_status),
+          totalTtc: centsToAmount(Number(row.linked_invoice_total_ttc_cents || 0)),
+          issueDate: String(row.linked_invoice_issue_date),
+        }
+      : null,
+    decisionStatus: row.decision_status ?? null,
+    decisionAt: row.decision_at ?? null,
+    decisionByCompanyId:
+      row.decision_by_company_id !== null && row.decision_by_company_id !== undefined
+        ? Number(row.decision_by_company_id)
+        : null,
     createdByAdminId: row.created_by_admin_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -624,9 +652,15 @@ export function listAdminQuotations(
   const rows = db
     .prepare(
       `SELECT q.*, c.company_name, c.legal_form, c.if_number, c.ice_number,
-              c.rc_number, c.address, c.city, c.phone, c.email
+              c.rc_number, c.address, c.city, c.phone, c.email,
+              inv.id AS linked_invoice_id,
+              inv.reference AS linked_invoice_reference,
+              inv.status AS linked_invoice_status,
+              inv.total_ttc_cents AS linked_invoice_total_ttc_cents,
+              inv.issue_date AS linked_invoice_issue_date
        FROM quotations q
        INNER JOIN companies c ON c.id = q.company_id
+       LEFT JOIN invoices inv ON inv.quotation_id = q.id
        ${whereSql}
        ORDER BY q.issue_date DESC, q.id DESC
        LIMIT ? OFFSET ?`
@@ -688,9 +722,15 @@ export function listClientQuotations(
   const rows = db
     .prepare(
       `SELECT q.*, c.company_name, c.legal_form, c.if_number, c.ice_number,
-              c.rc_number, c.address, c.city, c.phone, c.email
+              c.rc_number, c.address, c.city, c.phone, c.email,
+              inv.id AS linked_invoice_id,
+              inv.reference AS linked_invoice_reference,
+              inv.status AS linked_invoice_status,
+              inv.total_ttc_cents AS linked_invoice_total_ttc_cents,
+              inv.issue_date AS linked_invoice_issue_date
        FROM quotations q
        INNER JOIN companies c ON c.id = q.company_id
+       LEFT JOIN invoices inv ON inv.quotation_id = q.id AND inv.status != 'Brouillon'
        ${whereSql}
        ORDER BY q.issue_date DESC, q.id DESC
        LIMIT ? OFFSET ?`
@@ -714,9 +754,15 @@ export function getAdminQuotationById(quotationId: number): QuotationDto {
   const row = db
     .prepare(
       `SELECT q.*, c.company_name, c.legal_form, c.if_number, c.ice_number,
-              c.rc_number, c.address, c.city, c.phone, c.email
+              c.rc_number, c.address, c.city, c.phone, c.email,
+              inv.id AS linked_invoice_id,
+              inv.reference AS linked_invoice_reference,
+              inv.status AS linked_invoice_status,
+              inv.total_ttc_cents AS linked_invoice_total_ttc_cents,
+              inv.issue_date AS linked_invoice_issue_date
        FROM quotations q
        INNER JOIN companies c ON c.id = q.company_id
+       LEFT JOIN invoices inv ON inv.quotation_id = q.id
        WHERE q.id = ?`
     )
     .get(quotationId) as any;
@@ -737,9 +783,15 @@ export function getClientQuotationById(
   const row = db
     .prepare(
       `SELECT q.*, c.company_name, c.legal_form, c.if_number, c.ice_number,
-              c.rc_number, c.address, c.city, c.phone, c.email
+              c.rc_number, c.address, c.city, c.phone, c.email,
+              inv.id AS linked_invoice_id,
+              inv.reference AS linked_invoice_reference,
+              inv.status AS linked_invoice_status,
+              inv.total_ttc_cents AS linked_invoice_total_ttc_cents,
+              inv.issue_date AS linked_invoice_issue_date
        FROM quotations q
        INNER JOIN companies c ON c.id = q.company_id
+       LEFT JOIN invoices inv ON inv.quotation_id = q.id AND inv.status != 'Brouillon'
        WHERE q.id = ?`
     )
     .get(quotationId) as any;
@@ -974,6 +1026,19 @@ export function createQuotation(params: {
     ipAddress: params.ipAddress,
   });
 
+  if (created.status === 'Envoyé') {
+    createNotification({
+      recipientRole: 'CLIENT',
+      companyId: created.companyId,
+      eventType: 'QUOTATION_SENT',
+      entityType: 'QUOTATION',
+      entityId: created.id,
+      severity: 'INFO',
+      title: `Nouveau devis reçu : ${created.reference}`,
+      message: `Votre cabinet vous a transmis le devis ${created.reference} d’un montant de ${created.totalTtc.toFixed(2)} MAD TTC.`,
+    });
+  }
+
   return created;
 }
 
@@ -1131,9 +1196,17 @@ export function changeQuotationStatus(params: {
 }): QuotationDto {
   const db = getDb();
   const existing = db
-    .prepare('SELECT id, company_id, reference, status FROM quotations WHERE id = ?')
+    .prepare(
+      'SELECT id, company_id, reference, status, total_ttc FROM quotations WHERE id = ?'
+    )
     .get(params.quotationId) as
-    | { id: number; company_id: number; reference: string; status: QuotationStatus }
+    | {
+        id: number;
+        company_id: number;
+        reference: string;
+        status: QuotationStatus;
+        total_ttc: number;
+      }
     | undefined;
 
   if (!existing) {
@@ -1163,7 +1236,156 @@ export function changeQuotationStatus(params: {
     ipAddress: params.ipAddress,
   });
 
+  if (existing.status !== params.status) {
+    if (params.status === 'Envoyé') {
+      createNotification({
+        recipientRole: 'CLIENT',
+        companyId: existing.company_id,
+        eventType: 'QUOTATION_SENT',
+        entityType: 'QUOTATION',
+        entityId: existing.id,
+        severity: 'INFO',
+        title: `Nouveau devis reçu : ${existing.reference}`,
+        message: `Votre cabinet vous a transmis le devis ${existing.reference} d’un montant de ${Number(existing.total_ttc).toFixed(2)} MAD TTC.`,
+      });
+    } else if (params.status === 'Accepté' || params.status === 'Refusé') {
+      createNotification({
+        recipientRole: 'CLIENT',
+        companyId: existing.company_id,
+        eventType:
+          params.status === 'Accepté'
+            ? 'QUOTATION_ACCEPTED'
+            : 'QUOTATION_REJECTED',
+        entityType: 'QUOTATION',
+        entityId: existing.id,
+        severity: params.status === 'Accepté' ? 'INFO' : 'WARNING',
+        title: `Devis ${existing.reference} ${params.status === 'Accepté' ? 'accepté' : 'refusé'}`,
+        message: `Le statut de votre devis ${existing.reference} a été mis à jour : ${params.status}.`,
+      });
+    }
+  }
+
   return getAdminQuotationById(params.quotationId);
+}
+
+export function decideClientQuotation(params: {
+  companyId: number;
+  quotationId: number;
+  decision: 'Accepté' | 'Refusé';
+  actorLabel: string;
+  ipAddress: string | null;
+}): QuotationDto {
+  syncExpiredQuotations();
+  const db = getDb();
+
+  db.transaction(() => {
+    const existing = db
+      .prepare(
+        `SELECT q.id, q.company_id, q.reference, q.status, q.total_ttc,
+                c.company_name
+         FROM quotations q
+         INNER JOIN companies c ON c.id = q.company_id
+         WHERE q.id = ?`
+      )
+      .get(params.quotationId) as
+      | {
+          id: number;
+          company_id: number;
+          reference: string;
+          status: QuotationStatus;
+          total_ttc: number;
+          company_name: string;
+        }
+      | undefined;
+
+    if (!existing) {
+      throw new QuotationServiceError('Devis introuvable.', 404);
+    }
+
+    if (existing.company_id !== params.companyId) {
+      throw new QuotationServiceError(
+        'Accès refusé : ce devis appartient à une autre entreprise.',
+        403
+      );
+    }
+
+    if (existing.status !== 'Envoyé') {
+      throw new QuotationServiceError(
+        `Ce devis ne peut plus être modifié car son statut actuel est « ${existing.status} ».`,
+        409
+      );
+    }
+
+    const updateRes = db
+      .prepare(
+        `UPDATE quotations
+         SET status = ?,
+             decision_status = ?,
+             decision_at = datetime('now'),
+             decision_by_company_id = ?,
+             updated_at = datetime('now')
+         WHERE id = ? AND company_id = ? AND status = 'Envoyé'`
+      )
+      .run(
+        params.decision,
+        params.decision,
+        params.companyId,
+        params.quotationId,
+        params.companyId
+      );
+
+    if (updateRes.changes !== 1) {
+      throw new QuotationServiceError(
+        'Impossible d’enregistrer la décision sur ce devis.',
+        409
+      );
+    }
+
+    const isAccepted = params.decision === 'Accepté';
+    const eventType = isAccepted ? 'QUOTATION_ACCEPTED' : 'QUOTATION_REJECTED';
+
+    recordAuditLog({
+      actorRole: 'CLIENT',
+      actorId: params.companyId,
+      actorLabel: params.actorLabel,
+      action: isAccepted
+        ? 'QUOTATION_CLIENT_ACCEPT'
+        : 'QUOTATION_CLIENT_REJECT',
+      targetType: 'company',
+      targetId: params.companyId,
+      details: {
+        quotationId: existing.id,
+        reference: existing.reference,
+        previousStatus: existing.status,
+        decision: params.decision,
+      },
+      ipAddress: params.ipAddress,
+    });
+
+    createNotification({
+      recipientRole: 'ADMIN',
+      companyId: existing.company_id,
+      eventType,
+      entityType: 'QUOTATION',
+      entityId: existing.id,
+      severity: isAccepted ? 'INFO' : 'WARNING',
+      title: `Devis ${existing.reference} ${isAccepted ? 'accepté' : 'refusé'} par ${existing.company_name}`,
+      message: `Le client ${existing.company_name} a ${isAccepted ? 'accepté' : 'refusé'} le devis ${existing.reference} (${Number(existing.total_ttc).toFixed(2)} MAD TTC).`,
+    });
+
+    createNotification({
+      recipientRole: 'CLIENT',
+      companyId: existing.company_id,
+      eventType,
+      entityType: 'QUOTATION',
+      entityId: existing.id,
+      severity: 'INFO',
+      title: `Décision enregistrée : Devis ${existing.reference}`,
+      message: `Vous avez ${isAccepted ? 'accepté' : 'refusé'} le devis ${existing.reference}. Votre cabinet en a été notifié.`,
+    });
+  })();
+
+  return getClientQuotationById(params.companyId, params.quotationId);
 }
 
 export function duplicateQuotation(params: {

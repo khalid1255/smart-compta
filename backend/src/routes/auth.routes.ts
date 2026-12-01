@@ -52,6 +52,46 @@ function getClientIp(req: Request): string | null {
   return req.ip || null;
 }
 
+function isHttpsRequest(req: Request): boolean {
+  if (req.secure) {
+    return true;
+  }
+
+  const forwardedProto = (req.get('x-forwarded-proto') || '').toLowerCase();
+  if (forwardedProto.split(',').some((proto) => proto.trim() === 'https')) {
+    return true;
+  }
+
+  if ((req.get('x-forwarded-ssl') || '').toLowerCase() === 'on') {
+    return true;
+  }
+
+  const origin = (req.get('origin') || '').toLowerCase();
+  if (origin.startsWith('https://')) {
+    return true;
+  }
+
+  const referer = (req.get('referer') || '').toLowerCase();
+  if (referer.startsWith('https://')) {
+    return true;
+  }
+
+  const forwardedHost = (req.get('x-forwarded-host') || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (
+    forwardedHost &&
+    !forwardedHost.startsWith('localhost') &&
+    !forwardedHost.startsWith('127.0.0.1') &&
+    !forwardedHost.startsWith('[::1]')
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function setSessionCookie(
   req: Request,
   res: Response,
@@ -59,8 +99,7 @@ function setSessionCookie(
   expiresAt: string
 ): void {
   const config = getAppConfig();
-  const isHttps =
-    req.secure || req.get('x-forwarded-proto')?.toLowerCase() === 'https';
+  const isHttps = isHttpsRequest(req);
   const maxAgeSeconds = Math.max(
     60,
     Math.floor((Date.parse(expiresAt) - Date.now()) / 1000)
@@ -84,8 +123,7 @@ function setSessionCookie(
 
 function clearSessionCookie(req: Request, res: Response): void {
   const config = getAppConfig();
-  const isHttps =
-    req.secure || req.get('x-forwarded-proto')?.toLowerCase() === 'https';
+  const isHttps = isHttpsRequest(req);
 
   const parts = [
     `${config.sessionCookieName}=`,

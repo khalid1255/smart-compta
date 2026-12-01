@@ -8,6 +8,32 @@ import {
   FinanceServiceError,
   getFinancialSettings,
 } from './financialSettings.service.ts';
+import { createNotification } from './notifications.service.ts';
+import {
+  QuotationServiceError,
+  syncExpiredQuotations,
+} from './quotations.service.ts';
+
+function notifyClientInvoiceIssued(params: {
+  invoiceId: number;
+  companyId: number;
+  reference: string;
+  totalTtcCents: number;
+  dueDate: string | null;
+}): void {
+  const amountText = `${centsToAmount(params.totalTtcCents).toFixed(2)} MAD`;
+  const dueSuffix = params.dueDate ? ` Échéance : ${params.dueDate}.` : '';
+  createNotification({
+    recipientRole: 'CLIENT',
+    companyId: params.companyId,
+    eventType: 'INVOICE_ISSUED',
+    entityType: 'INVOICE',
+    entityId: params.invoiceId,
+    severity: 'INFO',
+    title: `Nouvelle facture : ${params.reference}`,
+    message: `La facture ${params.reference} d’un montant de ${amountText} a été émise.${dueSuffix}`,
+  });
+}
 
 export type InvoiceStatus =
   | 'Brouillon'
@@ -103,6 +129,8 @@ export interface InvoicePaymentSummaryDto {
 export interface InvoiceDto {
   id: number;
   reference: string;
+  quotationId: number | null;
+  quotationReference: string | null;
   companyId: number;
   companyName: string;
   companyIf: string;
@@ -499,6 +527,8 @@ function loadCompanySnapshot(companyId: number): {
 interface InvoiceDbRow {
   id: number;
   reference: string;
+  quotation_id: number | null;
+  quotation_reference?: string | null;
   company_id: number;
   company_name: string;
   if_number: string;
@@ -550,6 +580,8 @@ function mapInvoiceRow(row: InvoiceDbRow, includeInternal: boolean): InvoiceDto 
   const dto: InvoiceDto = {
     id: row.id,
     reference: row.reference,
+    quotationId: row.quotation_id ?? null,
+    quotationReference: row.quotation_reference ?? null,
     companyId: row.company_id,
     companyName: row.company_name,
     companyIf: row.if_number,
@@ -805,9 +837,10 @@ export function listAdminInvoices(params: {
 
   const rows = db
     .prepare(
-      `SELECT i.*, c.company_name, c.if_number
+      `SELECT i.*, c.company_name, c.if_number, q.reference AS quotation_reference
        FROM invoices i
        INNER JOIN companies c ON c.id = i.company_id
+       LEFT JOIN quotations q ON q.id = i.quotation_id
        ${whereClause}
        ORDER BY i.issue_date DESC, i.id DESC`
     )
@@ -824,9 +857,10 @@ export function getAdminInvoiceById(
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT i.*, c.company_name, c.if_number
+      `SELECT i.*, c.company_name, c.if_number, q.reference AS quotation_reference
        FROM invoices i
        INNER JOIN companies c ON c.id = i.company_id
+       LEFT JOIN quotations q ON q.id = i.quotation_id
        WHERE i.id = ?`
     )
     .get(invoiceId) as InvoiceDbRow | undefined;
@@ -1002,6 +1036,15 @@ export function createInvoice(input: {
       },
       ipAddress: input.ipAddress,
     });
+    if (status === 'Émise' || status === 'Envoyée') {
+      notifyClientInvoiceIssued({
+        invoiceId: createdId,
+        companyId: input.companyId,
+        reference,
+        totalTtcCents: totals.totalTtcCents,
+        dueDate,
+      });
+    }
   })();
 
   return getAdminInvoiceById(createdId);
@@ -1254,6 +1297,15 @@ export function changeInvoiceStatus(input: {
       },
       ipAddress: input.ipAddress,
     });
+    if (current.status === 'Brouillon' && (input.status === 'Émise' || input.status === 'Envoyée')) {
+      notifyClientInvoiceIssued({
+        invoiceId: input.invoiceId,
+        companyId: current.companyId,
+        reference: current.reference,
+        totalTtcCents: current.totalTtcCents,
+        dueDate: current.dueDate,
+      });
+    }
   })();
 
   return getAdminInvoiceById(input.invoiceId);
@@ -1376,6 +1428,299 @@ export function cancelInvoice(input: {
   })();
 
   return getAdminInvoiceById(input.invoiceId);
+}
+
+export function convertQuotationToInvoice(input: {
+  quotationId: number;
+  status?: 'Brouillon' | 'Émise' | 'Envoyée';
+  issueDate?: string;
+  dueDate?: string | null;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): InvoiceDto {
+  syncExpiredQuotations();
+  const db = getDb();
+
+  const status = input.status ?? 'Émise';
+  if (!['Brouillon', 'Émise', 'Envoyée'].includes(status)) {
+    throw new FinanceServiceError('Statut initial de facture invalide.', 400);
+  }
+
+  const issueDate = input.issueDate
+    ? validateIsoDate(input.issueDate, 'La date d’émission')
+    : getCasablancaToday();
+  const dueDate =
+    input.dueDate && input.dueDate.trim()
+      ? validateIsoDate(input.dueDate, 'La date d’échéance')
+      : null;
+
+  if (dueDate && dueDate < issueDate) {
+    throw new FinanceServiceError(
+      'La date d’échéance ne peut pas être antérieure à la date d’émission.',
+      400
+    );
+  }
+
+  const settings = getFinancialSettings();
+  let createdInvoiceId = 0;
+
+  db.transaction(() => {
+    const quotation = db
+      .prepare(
+        `SELECT q.id, q.reference, q.company_id, q.status,
+                q.discount_percent, q.additional_fees,
+                q.additional_fees_tva_rate, q.additional_fees_is_tva_exempt,
+                q.additional_fees_label, q.payment_terms, q.notes,
+                q.client_snapshot_json
+         FROM quotations q
+         WHERE q.id = ?`
+      )
+      .get(input.quotationId) as
+      | {
+          id: number;
+          reference: string;
+          company_id: number;
+          status: string;
+          discount_percent: number;
+          additional_fees: number;
+          additional_fees_tva_rate: number;
+          additional_fees_is_tva_exempt: number;
+          additional_fees_label: string | null;
+          payment_terms: string | null;
+          notes: string | null;
+          client_snapshot_json: string | null;
+        }
+      | undefined;
+
+    if (!quotation) {
+      throw new QuotationServiceError('Devis introuvable.', 404);
+    }
+
+    if (quotation.status !== 'Accepté') {
+      throw new QuotationServiceError(
+        `Seul un devis au statut « Accepté » peut être converti en facture (statut actuel : ${quotation.status}).`,
+        409
+      );
+    }
+
+    const existingInvoice = db
+      .prepare(
+        'SELECT id, reference, status FROM invoices WHERE quotation_id = ? LIMIT 1'
+      )
+      .get(quotation.id) as
+      | { id: number; reference: string; status: string }
+      | undefined;
+
+    if (existingInvoice) {
+      throw new QuotationServiceError(
+        `Ce devis a déjà été converti en facture (${existingInvoice.reference}).`,
+        409
+      );
+    }
+
+    const { company, snapshot: liveSnapshot } = loadCompanySnapshot(
+      quotation.company_id
+    );
+    if (company.is_archived === 1) {
+      throw new FinanceServiceError(
+        'Impossible de créer une facture pour une entreprise archivée.',
+        400
+      );
+    }
+
+    let snapshot: InvoiceClientSnapshot = liveSnapshot;
+    if (quotation.client_snapshot_json) {
+      try {
+        const parsedSnap = JSON.parse(
+          quotation.client_snapshot_json
+        ) as Partial<InvoiceClientSnapshot>;
+        if (parsedSnap && parsedSnap.companyName) {
+          snapshot = {
+            companyName: parsedSnap.companyName,
+            legalForm: parsedSnap.legalForm ?? liveSnapshot.legalForm,
+            ifNumber: parsedSnap.ifNumber ?? liveSnapshot.ifNumber,
+            iceNumber: parsedSnap.iceNumber ?? liveSnapshot.iceNumber,
+            rcNumber: parsedSnap.rcNumber ?? liveSnapshot.rcNumber,
+            address: parsedSnap.address ?? liveSnapshot.address,
+            city: parsedSnap.city ?? liveSnapshot.city,
+            phone: parsedSnap.phone ?? liveSnapshot.phone,
+            email: parsedSnap.email ?? liveSnapshot.email,
+          };
+        }
+      } catch {
+        snapshot = liveSnapshot;
+      }
+    }
+
+    const qItems = db
+      .prepare(
+        `SELECT label, description, quantity, unit_label, unit_price,
+                discount_percent, tva_rate, is_tva_exempt
+         FROM quotation_items
+         WHERE quotation_id = ?
+         ORDER BY sort_order ASC, id ASC`
+      )
+      .all(quotation.id) as Array<{
+      label: string;
+      description: string | null;
+      quantity: number;
+      unit_label: string | null;
+      unit_price: number;
+      discount_percent: number;
+      tva_rate: number;
+      is_tva_exempt: number;
+    }>;
+
+    if (qItems.length === 0) {
+      throw new QuotationServiceError(
+        'Le devis ne contient aucune ligne de prestation à convertir.',
+        400
+      );
+    }
+
+    const itemInputs: InvoiceItemInput[] = qItems.map((it) => ({
+      feeId: null,
+      label: it.label,
+      description: it.description,
+      quantity: Number(it.quantity),
+      unitLabel: it.unit_label || 'Forfait',
+      unitPrice: Number(it.unit_price),
+      discountPercent: Number(it.discount_percent ?? 0),
+      tvaRate: Number(it.tva_rate ?? 20),
+      isTvaExempt: it.is_tva_exempt === 1,
+    }));
+
+    const totals = calculateInvoiceTotals({
+      items: itemInputs,
+      discountPercent: Number(quotation.discount_percent ?? 0),
+      additionalFees: Number(quotation.additional_fees ?? 0),
+      additionalFeesTvaRate: Number(quotation.additional_fees_tva_rate ?? 20),
+      additionalFeesIsTvaExempt: quotation.additional_fees_is_tva_exempt === 1,
+    });
+
+    const paymentTerms =
+      quotation.payment_terms && quotation.payment_terms.trim().length > 0
+        ? quotation.payment_terms.trim()
+        : settings.defaultPaymentTerms;
+
+    const observations = quotation.notes?.trim()
+      ? `Devis ${quotation.reference} — ${quotation.notes.trim()}`.slice(0, 2000)
+      : `Facture issue du devis ${quotation.reference}`;
+
+    const invoiceReference = generateNextInvoiceReference(issueDate);
+
+    const info = db
+      .prepare(
+        `INSERT INTO invoices (
+          reference, quotation_id, company_id, status, issue_date, due_date,
+          discount_percent, discount_amount_cents, subtotal_ht_cents, taxable_base_cents,
+          additional_fees_cents, additional_fees_tva_rate, additional_fees_is_tva_exempt,
+          additional_fees_label, tva_amount_cents, total_ttc_cents,
+          amount_paid_cents, remaining_cents,
+          payment_terms, observations, internal_notes, client_snapshot_json,
+          created_by_admin_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, ?, ?)`
+      )
+      .run(
+        invoiceReference,
+        quotation.id,
+        quotation.company_id,
+        status,
+        issueDate,
+        dueDate,
+        totals.globalDiscountPercent,
+        totals.totalDiscountCents,
+        totals.subtotalHtCents,
+        totals.taxableBaseCents,
+        totals.additionalFeesCents,
+        totals.additionalFeesTvaRate,
+        totals.additionalFeesIsTvaExempt ? 1 : 0,
+        quotation.additional_fees_label?.trim() || null,
+        totals.totalTvaCents,
+        totals.totalTtcCents,
+        totals.totalTtcCents,
+        paymentTerms,
+        observations,
+        JSON.stringify(snapshot),
+        input.actorId
+      );
+
+    createdInvoiceId = Number(info.lastInsertRowid);
+
+    const insertItem = db.prepare(
+      `INSERT INTO invoice_items (
+        invoice_id, fee_id, label, description, quantity, unit_label,
+        unit_price_cents, discount_percent, tva_rate, is_tva_exempt,
+        line_ht_before_discount_cents, line_discount_cents,
+        line_ht_cents, line_tva_cents, line_ttc_cents, sort_order
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+
+    for (const line of totals.lines) {
+      insertItem.run(
+        createdInvoiceId,
+        line.feeId,
+        line.label,
+        line.description,
+        line.quantity,
+        line.unitLabel,
+        line.unitPriceCents,
+        line.discountPercent,
+        line.tvaRate,
+        line.isTvaExempt ? 1 : 0,
+        line.lineHtBeforeDiscountCents,
+        line.lineDiscountCents,
+        line.lineTaxableHtCents,
+        line.lineTvaCents,
+        line.lineTtcCents,
+        line.sortOrder
+      );
+    }
+
+    addInvoiceHistoryEntry({
+      invoiceId: createdInvoiceId,
+      action: 'INVOICE_CREATE_FROM_QUOTATION',
+      summary: `Création de la facture ${invoiceReference} depuis le devis ${quotation.reference} (${status})`,
+      details: {
+        quotationId: quotation.id,
+        quotationReference: quotation.reference,
+        totalTtcCents: totals.totalTtcCents,
+        status,
+      },
+      actorId: input.actorId,
+      actorLabel: input.actorLabel,
+    });
+
+    recordAuditLog({
+      actorRole: 'ADMIN',
+      actorId: input.actorId,
+      actorLabel: input.actorLabel,
+      action: 'QUOTATION_CONVERT_TO_INVOICE',
+      targetType: 'QUOTATION',
+      targetId: quotation.id,
+      details: {
+        quotationId: quotation.id,
+        quotationReference: quotation.reference,
+        invoiceId: createdInvoiceId,
+        invoiceReference,
+        companyId: quotation.company_id,
+        totalTtcCents: totals.totalTtcCents,
+      },
+      ipAddress: input.ipAddress,
+    });
+    if (status === 'Émise' || status === 'Envoyée') {
+      notifyClientInvoiceIssued({
+        invoiceId: createdInvoiceId,
+        companyId: quotation.company_id,
+        reference: invoiceReference,
+        totalTtcCents: totals.totalTtcCents,
+        dueDate,
+      });
+    }
+  })();
+
+  return getAdminInvoiceById(createdInvoiceId);
 }
 
 // ================= CLIENT ISOLATED READ-ONLY VIEWS =================

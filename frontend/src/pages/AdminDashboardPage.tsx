@@ -10,6 +10,7 @@ import {
   formatMad,
 } from '../utils/format';
 import type { DeadlinesSubTab } from './DeadlinesPage';
+import type { FinanceTabId } from './FinancePage';
 
 interface AuditLogEntry {
   id: number;
@@ -70,6 +71,19 @@ interface AdminDashboardData {
   deadlinesByCategory: Array<{ category: string; count: number }>;
   quotationsByStatus: Array<{ status: string; count: number; totalTtc: number }>;
   recentActivities: AuditLogEntry[];
+  financialSummary: {
+    monthCollectedRevenue: number;
+    monthCollectedRevenueCents: number;
+    unpaidReceivables: number;
+    unpaidReceivablesCents: number;
+    unpaidInvoicesCount: number;
+    partiallyPaidInvoicesCount: number;
+    overdueInvoicesCount: number;
+    overdueInvoicesAmount: number;
+    overdueInvoicesAmountCents: number;
+    treasuryBalance: number;
+    treasuryBalanceCents: number;
+  };
 }
 
 function BarDistributionChart({
@@ -126,9 +140,11 @@ function BarDistributionChart({
 export function AdminDashboardPage({
   onOpenAuditLogs,
   onOpenDeadlines,
+  onOpenFinance,
 }: {
   onOpenAuditLogs: () => void;
   onOpenDeadlines?: (subTab?: DeadlinesSubTab, deadlineId?: number) => void;
+  onOpenFinance?: (subTab?: FinanceTabId) => void;
 }) {
   const [data, setData] = useState<AdminDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -348,6 +364,126 @@ export function AdminDashboardPage({
           detail="Propositions tarifaires enregistrées"
         />
       </div>
+
+      {/* Phase 7: Financial Executive Summary */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              Synthèse financière du cabinet
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Encaissements du mois en cours, créances clients, retards de
+              paiement et trésorerie · Devise MAD
+            </p>
+          </div>
+          {onOpenFinance && (
+            <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => onOpenFinance('invoices')}
+                className="text-slate-600 hover:text-navy-900 transition-colors"
+              >
+                Facturation
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenFinance('payments')}
+                className="text-slate-600 hover:text-navy-900 transition-colors"
+              >
+                Paiements
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenFinance('reminders')}
+                className="text-slate-600 hover:text-navy-900 transition-colors"
+              >
+                Relances
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenFinance('treasury')}
+                className="text-slate-600 hover:text-navy-900 transition-colors"
+              >
+                Trésorerie
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenFinance('dashboard')}
+                className="inline-flex items-center gap-1 text-navy-900 hover:text-gold-600 transition-colors"
+              >
+                <span>Ouvrir la gestion financière</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <button
+            type="button"
+            onClick={() => onOpenFinance?.('payments')}
+            disabled={!onOpenFinance}
+            className="text-left rounded-lg transition-shadow hover:shadow-sm disabled:cursor-default focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+          >
+            <StatCard
+              label="Paiements encaissés (mois)"
+              value={formatMad(data.financialSummary.monthCollectedRevenue)}
+              detail="Règlements clients encaissés ce mois-ci"
+              tone="success"
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenFinance?.('invoices')}
+            disabled={!onOpenFinance}
+            className="text-left rounded-lg transition-shadow hover:shadow-sm disabled:cursor-default focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+          >
+            <StatCard
+              label="Créances clients impayées"
+              value={formatMad(data.financialSummary.unpaidReceivables)}
+              detail={`${data.financialSummary.unpaidInvoicesCount} impayée(s) · ${data.financialSummary.partiallyPaidInvoicesCount} partielle(s)`}
+              tone={
+                data.financialSummary.unpaidReceivables > 0 ? 'gold' : 'neutral'
+              }
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenFinance?.('reminders')}
+            disabled={!onOpenFinance}
+            className="text-left rounded-lg transition-shadow hover:shadow-sm disabled:cursor-default focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+          >
+            <StatCard
+              label="Factures en retard"
+              value={formatMad(data.financialSummary.overdueInvoicesAmount)}
+              detail={`${data.financialSummary.overdueInvoicesCount} facture(s) échue(s) non soldée(s)`}
+              tone={
+                data.financialSummary.overdueInvoicesCount > 0
+                  ? 'danger'
+                  : 'neutral'
+              }
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenFinance?.('treasury')}
+            disabled={!onOpenFinance}
+            className="text-left rounded-lg transition-shadow hover:shadow-sm disabled:cursor-default focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+          >
+            <StatCard
+              label="Solde de trésorerie actuel"
+              value={formatMad(data.financialSummary.treasuryBalance)}
+              detail="Solde théorique cumulé du cabinet"
+              tone={
+                data.financialSummary.treasuryBalance < 0
+                  ? 'danger'
+                  : 'neutral'
+              }
+            />
+          </button>
+        </div>
+      </section>
 
       {/* Urgent & Upcoming Deadlines Tables */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

@@ -1,10 +1,15 @@
 import 'dotenv/config';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import { createApiApp } from './backend/src/app.ts';
 import { getAppConfig } from './backend/src/config/env.ts';
-import { initDatabase } from './backend/src/database/connection.ts';
+import {
+  closeDb,
+  getDatabaseDiagnostics,
+  initDatabase,
+} from './backend/src/database/connection.ts';
 import { runMigrations } from './backend/src/database/migrations/index.ts';
 import { purgeExpiredSessions } from './backend/src/services/auth.service.ts';
 import { runReminderAutomation } from './backend/src/services/taxReminders.service.ts';
@@ -12,6 +17,20 @@ import { runReminderAutomation } from './backend/src/services/taxReminders.servi
 async function startServer() {
   const config = getAppConfig();
   const db = initDatabase(config.dbPath);
+  const diagnostics = getDatabaseDiagnostics();
+  console.log(
+    `SMART COMPTA DB: path=${diagnostics.dbPath} source=${diagnostics.selectionSource} fallback=${diagnostics.isFallbackActive} journal=${diagnostics.journalMode}`
+  );
+  if (
+    config.nodeEnv === 'production' &&
+    diagnostics.selectionSource !== 'explicit-db-path' &&
+    diagnostics.selectionSource !== 'explicit-data-dir'
+  ) {
+    console.warn(
+      'SMART COMPTA AVERTISSEMENT: DATA_DIR ou DB_PATH non défini explicitement en production.'
+    );
+  }
+
   runMigrations(db);
   purgeExpiredSessions();
   try {
@@ -21,11 +40,18 @@ async function startServer() {
   }
 
   const app = createApiApp();
+  const httpServer = http.createServer(app);
 
   if (config.nodeEnv !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr:
+          process.env.DISABLE_HMR === 'true'
+            ? false
+            : { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -57,7 +83,20 @@ async function startServer() {
     }
   }, 15 * 60 * 1000).unref();
 
-  app.listen(config.port, '0.0.0.0', () => {
+  const shutdown = () => {
+    httpServer.close(() => {
+      closeDb();
+      process.exit(0);
+    });
+    setTimeout(() => {
+      closeDb();
+      process.exit(0);
+    }, 3000).unref();
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+
+  httpServer.listen(config.port, '0.0.0.0', () => {
     console.log(
       `SMART COMPTA serveur démarré sur http://0.0.0.0:${config.port} (${config.nodeEnv})`
     );

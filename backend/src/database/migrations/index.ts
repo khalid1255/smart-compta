@@ -6,6 +6,8 @@ import { migration004ServiceCatalogAndQuotations } from './004_service_catalog_a
 import { migration005AiAssistant } from './005_ai_assistant.ts';
 import { migration006TaxCalendar } from './006_tax_calendar.ts';
 import { migration007FinancialManagement } from './007_financial_management.ts';
+import { migration008QuotationToInvoice } from './008_quotation_to_invoice.ts';
+import { migration009ClientPortalInteractive } from './009_client_portal_interactive.ts';
 
 const MIGRATIONS: Migration[] = [
   migration001Initial,
@@ -15,6 +17,8 @@ const MIGRATIONS: Migration[] = [
   migration005AiAssistant,
   migration006TaxCalendar,
   migration007FinancialManagement,
+  migration008QuotationToInvoice,
+  migration009ClientPortalInteractive,
 ];
 
 export function runMigrations(db: Database.Database): void {

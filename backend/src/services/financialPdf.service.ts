@@ -970,7 +970,18 @@ export async function generateClientStatementPdfBuffer(
     iceNumber: string | null;
     city: string | null;
   },
-  invoices: InvoiceDto[],
+  invoices: Array<
+    Pick<
+      InvoiceDto | ClientInvoiceDto,
+      | 'reference'
+      | 'issueDate'
+      | 'dueDate'
+      | 'status'
+      | 'totalTtc'
+      | 'amountPaid'
+      | 'remainingBalance'
+    >
+  >,
   payments: PaymentDto[],
   settings: BusinessSettingsDto,
   finSettings: FinancialSettingsDto

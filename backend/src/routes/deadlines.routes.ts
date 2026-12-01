@@ -506,6 +506,7 @@ export function createDeadlinesRouter(): Router {
     const actor = getAdminActor(req);
     const notification = markNotificationRead({
       notificationId: id,
+      recipientRole: 'ADMIN',
       isRead: req.body?.isRead !== false,
       actorId: actor.id,
       actorLabel: actor.label,
@@ -814,6 +815,77 @@ export function createDeadlinesRouter(): Router {
       categories: TAX_DEADLINE_CATEGORIES,
       primaryCategories: PRIMARY_TAX_CATEGORIES,
     });
+  });
+
+  // ================= CLIENT NOTIFICATIONS (STRICTLY SCOPED) =================
+  router.get('/client/notifications', requireClient, (req, res) => {
+    if (req.auth?.role !== 'CLIENT') {
+      res.status(403).json({ error: 'Accès refusé.' });
+      return;
+    }
+
+    const unreadOnly = req.query.unreadOnly === 'true';
+    const items = listNotifications({
+      recipientRole: 'CLIENT',
+      companyId: req.auth.companyId,
+      unreadOnly,
+      eventType:
+        typeof req.query.eventType === 'string'
+          ? req.query.eventType
+          : undefined,
+      severity:
+        typeof req.query.severity === 'string' ? req.query.severity : undefined,
+      limit: Number(req.query.limit || 80) || 80,
+    });
+    const unreadCount = getUnreadNotificationCount('CLIENT', req.auth.companyId);
+    res.json({ items, unreadCount });
+  });
+
+  router.patch('/client/notifications/:id/read', requireClient, (req, res) => {
+    if (req.auth?.role !== 'CLIENT') {
+      res.status(403).json({ error: 'Accès refusé.' });
+      return;
+    }
+
+    const id = parseId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Identifiant notification invalide.' });
+      return;
+    }
+
+    const notification = markNotificationRead({
+      notificationId: id,
+      recipientRole: 'CLIENT',
+      companyId: req.auth.companyId,
+      isRead: req.body?.isRead !== false,
+      actorId: req.auth.companyId,
+      actorLabel: req.auth.client.companyName,
+      ipAddress: getClientIp(req),
+    });
+
+    if (!notification) {
+      res.status(404).json({ error: 'Notification introuvable.' });
+      return;
+    }
+
+    const unreadCount = getUnreadNotificationCount('CLIENT', req.auth.companyId);
+    res.json({ notification, unreadCount });
+  });
+
+  router.post('/client/notifications/read-all', requireClient, (req, res) => {
+    if (req.auth?.role !== 'CLIENT') {
+      res.status(403).json({ error: 'Accès refusé.' });
+      return;
+    }
+
+    const markedCount = markAllNotificationsRead({
+      recipientRole: 'CLIENT',
+      companyId: req.auth.companyId,
+      actorId: req.auth.companyId,
+      actorLabel: req.auth.client.companyName,
+      ipAddress: getClientIp(req),
+    });
+    res.json({ markedCount, unreadCount: 0 });
   });
 
   return router;

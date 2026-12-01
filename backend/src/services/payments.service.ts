@@ -1,5 +1,6 @@
 import { getDb } from '../database/connection.ts';
 import { recordAuditLog } from './audit.service.ts';
+import { getCompanyDetails, type AdminCompanyRecord } from './clients.service.ts';
 import { getCasablancaToday } from './deadlines.service.ts';
 import {
   amountToCents,
@@ -10,8 +11,11 @@ import {
 } from './financialSettings.service.ts';
 import {
   addInvoiceHistoryEntry,
+  listClientInvoices,
   syncOverdueInvoices,
+  type ClientInvoiceDto,
 } from './invoices.service.ts';
+import { createNotification } from './notifications.service.ts';
 
 export type PaymentMethod =
   | 'Espèces'
@@ -258,6 +262,111 @@ export function getClientPaymentById(
   return mapPaymentRow(row);
 }
 
+export function listClientPayments(companyId: number): PaymentDto[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT
+        p.*,
+        i.reference AS invoice_reference,
+        i.status AS invoice_status,
+        i.total_ttc_cents AS invoice_total_ttc_cents,
+        i.remaining_cents AS invoice_remaining_cents,
+        c.company_name,
+        c.if_number
+       FROM payments p
+       INNER JOIN invoices i ON i.id = p.invoice_id
+       INNER JOIN companies c ON c.id = p.company_id
+       WHERE p.company_id = ? AND p.is_voided = 0 AND i.status != 'Brouillon'
+       ORDER BY p.payment_date DESC, p.id DESC`
+    )
+    .all(companyId) as PaymentRow[];
+
+  return rows.map(mapPaymentRow);
+}
+
+export interface ClientAccountStatementDto {
+  company: Pick<
+    AdminCompanyRecord,
+    'id' | 'companyName' | 'legalForm' | 'ifNumber' | 'iceNumber' | 'city' | 'address' | 'email' | 'phone'
+  >;
+  generatedAt: string;
+  summary: {
+    totalInvoiced: number;
+    totalPaid: number;
+    totalRemaining: number;
+    activeInvoicesCount: number;
+    overdueInvoicesCount: number;
+    paidInvoicesCount: number;
+    unpaidOrPartialCount: number;
+  };
+  invoices: ClientInvoiceDto[];
+  payments: PaymentDto[];
+}
+
+export function getClientAccountStatement(
+  companyId: number
+): ClientAccountStatementDto {
+  const details = getCompanyDetails(companyId);
+  if (!details) {
+    throw new FinanceServiceError('Entreprise introuvable.', 404);
+  }
+
+  const invoices = listClientInvoices(companyId);
+  const payments = listClientPayments(companyId);
+
+  const activeInvoices = invoices.filter(
+    (inv) => inv.status !== 'Brouillon' && inv.status !== 'Annulée'
+  );
+  const totalInvoicedCents = activeInvoices.reduce(
+    (sum, inv) => sum + amountToCents(inv.totalTtc),
+    0
+  );
+  const totalPaidCents = payments
+    .filter((p) => !p.isVoided)
+    .reduce((sum, p) => sum + p.amountCents, 0);
+  const totalRemainingCents = activeInvoices.reduce(
+    (sum, inv) => sum + amountToCents(inv.remainingBalance),
+    0
+  );
+
+  const overdueInvoicesCount = activeInvoices.filter(
+    (inv) => inv.status === 'En retard'
+  ).length;
+  const paidInvoicesCount = activeInvoices.filter(
+    (inv) => inv.status === 'Payée'
+  ).length;
+  const unpaidOrPartialCount = activeInvoices.filter(
+    (inv) => inv.remainingBalance > 0
+  ).length;
+
+  return {
+    company: {
+      id: details.company.id,
+      companyName: details.company.companyName,
+      legalForm: details.company.legalForm,
+      ifNumber: details.company.ifNumber,
+      iceNumber: details.company.iceNumber,
+      city: details.company.city,
+      address: details.company.address,
+      email: details.company.email,
+      phone: details.company.phone,
+    },
+    generatedAt: new Date().toISOString(),
+    summary: {
+      totalInvoiced: centsToAmount(totalInvoicedCents),
+      totalPaid: centsToAmount(totalPaidCents),
+      totalRemaining: centsToAmount(totalRemainingCents),
+      activeInvoicesCount: activeInvoices.length,
+      overdueInvoicesCount,
+      paidInvoicesCount,
+      unpaidOrPartialCount,
+    },
+    invoices,
+    payments,
+  };
+}
+
 export function recordPayment(input: {
   invoiceId: number;
   amount: number;
@@ -482,6 +591,16 @@ export function recordPayment(input: {
         overpaymentConfirmed: Boolean(input.allowOverpaymentConfirmed),
       },
       ipAddress: input.ipAddress,
+    });
+    createNotification({
+      recipientRole: 'CLIENT',
+      companyId: invoice.company_id,
+      eventType: 'PAYMENT_RECEIVED',
+      entityType: 'PAYMENT',
+      entityId: createdPaymentId,
+      severity: 'INFO',
+      title: `Paiement reçu : ${receiptReference}`,
+      message: `Votre paiement de ${centsToAmount(amountCents).toFixed(2)} MAD pour la facture ${invoice.reference} (${input.paymentMethod}) a été enregistré. Solde restant : ${centsToAmount(newRemainingCents).toFixed(2)} MAD.`,
     });
   })();
 

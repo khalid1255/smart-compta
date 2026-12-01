@@ -6,6 +6,7 @@ import { generateQuotationPdfBuffer } from '../services/pdf.service.ts';
 import {
   changeQuotationStatus,
   createQuotation,
+  decideClientQuotation,
   deleteDraftQuotation,
   duplicateQuotation,
   getAdminQuotationById,
@@ -17,6 +18,8 @@ import {
   type QuotationStatus,
 } from '../services/quotations.service.ts';
 import { getBusinessSettings } from '../services/settings.service.ts';
+import { FinanceServiceError } from '../services/financialSettings.service.ts';
+import { convertQuotationToInvoice } from '../services/invoices.service.ts';
 
 const QUOTATION_STATUS_ENUM = z.enum([
   'Brouillon',
@@ -88,6 +91,28 @@ const upsertQuotationSchema = z.object({
 const statusChangeSchema = z.object({
   status: QUOTATION_STATUS_ENUM,
 });
+
+const clientDecisionSchema = z.object({
+  decision: z.enum(['Accepté', 'Refusé']),
+});
+
+const convertToInvoiceSchema = z
+  .object({
+    status: z.enum(['Brouillon', 'Émise', 'Envoyée']).optional(),
+    issueDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Date d'émission invalide (AAAA-MM-JJ).")
+      .optional(),
+    dueDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Date d'échéance invalide (AAAA-MM-JJ).")
+      .optional()
+      .nullable()
+      .or(z.literal('')),
+  })
+  .optional();
 
 function getClientIp(req: Request): string | null {
   const forwarded = req.get('x-forwarded-for');
@@ -319,6 +344,61 @@ export function createQuotationsRouter(): Router {
     }
   });
 
+  router.post(
+    '/admin/quotations/:id/convert-to-invoice',
+    requireAdmin,
+    (req, res) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant devis invalide.' });
+        return;
+      }
+
+      const parsed = convertToInvoiceSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Paramètres de conversion invalides.',
+        });
+        return;
+      }
+
+      const actor = getAdminActor(req);
+      try {
+        const invoice = convertQuotationToInvoice({
+          quotationId: id,
+          status: parsed.data?.status,
+          issueDate: parsed.data?.issueDate,
+          dueDate: parsed.data?.dueDate || null,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        const quotation = getAdminQuotationById(id);
+        res.status(201).json({ invoice, quotation });
+      } catch (err) {
+        if (
+          err instanceof QuotationServiceError ||
+          err instanceof FinanceServiceError
+        ) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        const message = err instanceof Error ? err.message : '';
+        if (message.includes('UNIQUE constraint failed')) {
+          res.status(409).json({
+            error: 'Ce devis a déjà été converti en facture.',
+          });
+          return;
+        }
+        res.status(500).json({
+          error: 'Erreur lors de la conversion du devis en facture.',
+        });
+      }
+    }
+  );
+
   router.delete('/admin/quotations/:id', requireAdmin, (req, res) => {
     const id = parseId(req.params.id);
     if (!id) {
@@ -439,6 +519,51 @@ export function createQuotationsRouter(): Router {
       res.status(500).json({ error: 'Erreur lors de la génération du PDF.' });
     }
   });
+
+  router.post(
+    '/client/quotations/:id/decision',
+    requireClient,
+    (req, res) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
+        return;
+      }
+
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant devis invalide.' });
+        return;
+      }
+
+      const parsed = clientDecisionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error:
+            "Décision invalide. Veuillez choisir « Accepté » ou « Refusé ».",
+        });
+        return;
+      }
+
+      try {
+        const quotation = decideClientQuotation({
+          companyId: req.auth.companyId,
+          quotationId: id,
+          decision: parsed.data.decision,
+          actorLabel: req.auth.client.companyName,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ quotation });
+      } catch (err) {
+        if (err instanceof QuotationServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({
+          error: 'Erreur serveur lors de l’enregistrement de la décision.',
+        });
+      }
+    }
+  );
 
   return router;
 }

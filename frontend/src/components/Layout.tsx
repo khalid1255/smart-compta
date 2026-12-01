@@ -14,6 +14,7 @@ import {
   Bell,
   LogOut,
   Menu,
+  Settings,
   X,
 } from 'lucide-react';
 import type { SessionState } from '../context/AuthContext';
@@ -32,6 +33,8 @@ export interface NavItem {
     | 'invoices'
     | 'assistant'
     | 'audit'
+    | 'settings'
+    | 'notifications'
     | 'company';
 }
 
@@ -76,6 +79,12 @@ function NavIcon({ icon }: { icon: NavItem['icon'] }) {
   if (icon === 'audit') {
     return <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />;
   }
+  if (icon === 'settings') {
+    return <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />;
+  }
+  if (icon === 'notifications') {
+    return <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />;
+  }
   if (icon === 'company') {
     return <Building2 className="h-4 w-4 shrink-0" aria-hidden="true" />;
   }
@@ -114,7 +123,7 @@ export function Layout({
   const identityMeta =
     session.role === 'ADMIN'
       ? `Cabinet · ${session.user.email}`
-      : `IF ${session.user.ifNumber} · Lecture seule`;
+      : `IF ${session.user.ifNumber} · Portail Entreprise`;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">
@@ -281,11 +290,11 @@ export function Layout({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            {session.role === 'ADMIN' && onOpenNotifications && (
+            {onOpenNotifications && (
               <button
                 type="button"
                 onClick={onOpenNotifications}
-                aria-label={`Notifications fiscales (${unreadNotificationsCount} non lues)`}
+                aria-label={`Notifications (${unreadNotificationsCount} non lues)`}
                 className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors whitespace-nowrap"
               >
                 <Bell

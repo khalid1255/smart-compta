@@ -8,6 +8,9 @@ import {
 import { getUnreadNotificationCount } from './notifications.service.ts';
 import { syncExpiredQuotations } from './quotations.service.ts';
 import { runReminderAutomation } from './taxReminders.service.ts';
+import { getFinancialDashboard } from './financialDashboard.service.ts';
+import { centsToAmount } from './financialSettings.service.ts';
+import { getTreasuryOverview } from './treasury.service.ts';
 
 export interface DashboardUrgentDeadline {
   id: number;
@@ -58,6 +61,21 @@ export interface AdminDashboardStats {
   deadlinesByCategory: Array<{ category: string; count: number }>;
   quotationsByStatus: Array<{ status: string; count: number; totalTtc: number }>;
   recentActivities: AuditLogRecord[];
+  financialSummary: AdminDashboardFinancialSummary;
+}
+
+export interface AdminDashboardFinancialSummary {
+  monthCollectedRevenue: number;
+  monthCollectedRevenueCents: number;
+  unpaidReceivables: number;
+  unpaidReceivablesCents: number;
+  unpaidInvoicesCount: number;
+  partiallyPaidInvoicesCount: number;
+  overdueInvoicesCount: number;
+  overdueInvoicesAmount: number;
+  overdueInvoicesAmountCents: number;
+  treasuryBalance: number;
+  treasuryBalanceCents: number;
 }
 
 export interface ClientDocumentSummary {
@@ -332,6 +350,25 @@ export function getAdminDashboardStats(): AdminDashboardStats {
   const combinedPendingReminders =
     (legacyRemindersCount.total ?? 0) + (reminderLogStats.untreated_total ?? 0);
 
+  // Phase 7 financial executive KPIs (month payments, unpaid receivables, overdue invoices, treasury)
+  const monthFinancials = getFinancialDashboard({ preset: 'MONTH' });
+  const treasury = getTreasuryOverview();
+  const overdueInvoicesRow = db
+    .prepare(
+      `SELECT
+         COUNT(*) AS overdue_count,
+         COALESCE(SUM(remaining_cents), 0) AS overdue_amount_cents
+       FROM invoices
+       WHERE status = 'En retard'
+         AND remaining_cents > 0`
+    )
+    .get() as { overdue_count: number; overdue_amount_cents: number };
+
+  const overdueInvoicesCount = Number(overdueInvoicesRow.overdue_count || 0);
+  const overdueInvoicesAmountCents = Number(
+    overdueInvoicesRow.overdue_amount_cents || 0
+  );
+
   return {
     totalClients: clientCounts.total ?? 0,
     activeClients: clientCounts.active ?? 0,
@@ -361,6 +398,20 @@ export function getAdminDashboardStats(): AdminDashboardStats {
     deadlinesByCategory,
     quotationsByStatus,
     recentActivities,
+    financialSummary: {
+      monthCollectedRevenue: monthFinancials.kpis.collectedRevenue,
+      monthCollectedRevenueCents: monthFinancials.kpis.collectedRevenueCents,
+      unpaidReceivables: monthFinancials.kpis.clientReceivables,
+      unpaidReceivablesCents: monthFinancials.kpis.clientReceivablesCents,
+      unpaidInvoicesCount: monthFinancials.kpis.unpaidInvoicesCount,
+      partiallyPaidInvoicesCount:
+        monthFinancials.kpis.partiallyPaidInvoicesCount,
+      overdueInvoicesCount,
+      overdueInvoicesAmount: centsToAmount(overdueInvoicesAmountCents),
+      overdueInvoicesAmountCents,
+      treasuryBalance: treasury.theoreticalBalance,
+      treasuryBalanceCents: treasury.theoreticalBalanceCents,
+    },
   };
 }
 

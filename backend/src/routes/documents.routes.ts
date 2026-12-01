@@ -12,6 +12,7 @@ import {
   listClientDocuments,
   listDocumentCategories,
   updateDocumentMetadata,
+  uploadClientDocument,
   uploadDocument,
 } from '../services/documents.service.ts';
 
@@ -42,6 +43,20 @@ const uploadBodySchema = z.object({
 });
 
 const updateMetadataSchema = uploadBodySchema;
+
+const clientUploadBodySchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(2, 'Le titre du document doit contenir au moins 2 caractères.')
+    .max(180),
+  category: z
+    .string()
+    .trim()
+    .min(2, 'La catégorie est requise.')
+    .max(80),
+  description: z.string().trim().max(1000).optional().nullable(),
+});
 
 function getClientIp(req: Request): string | null {
   const forwarded = req.get('x-forwarded-for');
@@ -305,7 +320,63 @@ export function createDocumentsRouter(): Router {
     }
   });
 
-  // ================= CLIENT ROUTES (READ-ONLY & ISOLATED) =================
+  // ================= CLIENT ROUTES (ISOLATED BY COMPANY) =================
+  router.get('/client/documents/categories', requireClient, (_req, res) => {
+    res.json({ categories: listDocumentCategories() });
+  });
+
+  router.post(
+    '/client/documents',
+    requireClient,
+    handleUploadMiddleware,
+    (req, res) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
+        return;
+      }
+
+      if (!req.file) {
+        res.status(400).json({ error: 'Aucun fichier n’a été fourni.' });
+        return;
+      }
+
+      const parsed = clientUploadBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Métadonnées du document invalides.',
+        });
+        return;
+      }
+
+      try {
+        const document = uploadClientDocument({
+          companyId: req.auth.companyId,
+          title: parsed.data.title,
+          category: parsed.data.category,
+          description: parsed.data.description,
+          file: {
+            originalname: req.file.originalname,
+            mimetype: req.file.mimetype,
+            buffer: req.file.buffer,
+          },
+          actorLabel: `${req.auth.client.companyName} (${req.auth.client.ifNumber})`,
+          ipAddress: getClientIp(req),
+        });
+        res.status(201).json({ document });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({
+          error: 'Erreur serveur lors du téléversement du document.',
+        });
+      }
+    }
+  );
+
   router.get('/client/documents', requireClient, (req, res) => {
     if (req.auth?.role !== 'CLIENT') {
       res.status(403).json({ error: 'Accès refusé.' });

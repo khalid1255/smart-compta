@@ -8,10 +8,12 @@ import {
 } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Copy,
   Download,
   Edit3,
   Eye,
+  FileCheck2,
   Plus,
   RefreshCw,
   Search,
@@ -81,6 +83,14 @@ export interface QuotationItemDto {
   lineTtc: number;
 }
 
+export interface LinkedInvoiceSummary {
+  id: number;
+  reference: string;
+  status: string;
+  totalTtc: number;
+  issueDate: string;
+}
+
 export interface QuotationDto {
   id: number;
   reference: string;
@@ -114,6 +124,7 @@ export interface QuotationDto {
     phone: string | null;
     email: string | null;
   };
+  linkedInvoice?: LinkedInvoiceSummary | null;
   items?: QuotationItemDto[];
 }
 
@@ -162,7 +173,11 @@ function addDays(iso: string, days: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
-export function QuotationsPage() {
+export function QuotationsPage({
+  onOpenInvoiceInFinance,
+}: {
+  onOpenInvoiceInFinance?: () => void;
+}) {
   const [viewMode, setViewMode] = useState<'list' | 'form' | 'detail'>('list');
   const [quotations, setQuotations] = useState<QuotationDto[]>([]);
   const [selectedQuotation, setSelectedQuotation] =
@@ -226,6 +241,7 @@ export function QuotationsPage() {
   const [confirmDeleteQuote, setConfirmDeleteQuote] =
     useState<QuotationDto | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [convertingId, setConvertingId] = useState<number | null>(null);
 
   // Business Settings Modal
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -683,6 +699,42 @@ export function QuotationsPage() {
             ? err.message
             : 'Erreur lors de la duplication du devis.',
       });
+    }
+  };
+
+  const handleConvertToInvoice = async (quotation: QuotationDto) => {
+    if (quotation.linkedInvoice || convertingId === quotation.id) return;
+    setConvertingId(quotation.id);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{
+        invoice: { id: number; reference: string; status: string };
+        quotation: QuotationDto;
+      }>(`/api/admin/quotations/${quotation.id}/convert-to-invoice`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (selectedQuotation?.id === quotation.id) {
+        setSelectedQuotation(res.quotation);
+      }
+      setQuotations((prev) =>
+        prev.map((item) => (item.id === quotation.id ? res.quotation : item))
+      );
+      setNotice({
+        type: 'success',
+        text: `Devis ${res.quotation.reference} converti en facture ${res.invoice.reference} (${res.invoice.status}).`,
+      });
+      await loadQuotations();
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text:
+          err instanceof ApiError
+            ? err.message
+            : 'Impossible de convertir ce devis en facture.',
+      });
+    } finally {
+      setConvertingId(null);
     }
   };
 
@@ -1366,6 +1418,31 @@ export function QuotationsPage() {
               <span>Dupliquer</span>
             </button>
 
+            {(q.status === 'Accepté' || Boolean(q.linkedInvoice)) && (
+              <button
+                type="button"
+                disabled={Boolean(q.linkedInvoice) || convertingId === q.id}
+                onClick={() => handleConvertToInvoice(q)}
+                title={
+                  q.linkedInvoice
+                    ? `Facture déjà créée : ${q.linkedInvoice.reference}`
+                    : 'Convertir ce devis accepté en facture client'
+                }
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                  q.linkedInvoice
+                    ? 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                    : 'bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60'
+                }`}
+              >
+                <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {convertingId === q.id
+                    ? 'Conversion...'
+                    : 'Convertir en facture'}
+                </span>
+              </button>
+            )}
+
             {isDraft && (
               <>
                 <button
@@ -1434,6 +1511,42 @@ export function QuotationsPage() {
             </p>
           </div>
         </div>
+
+        {q.linkedInvoice && (
+          <div className="bg-emerald-50/60 border border-emerald-200 rounded-lg px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-semibold text-emerald-900">
+                Facture liée :
+              </span>
+              <span className="font-mono tabular-nums font-semibold text-navy-900">
+                {q.linkedInvoice.reference}
+              </span>
+              <span aria-hidden="true" className="text-slate-400">
+                ·
+              </span>
+              <StatusText status={q.linkedInvoice.status} />
+              <span aria-hidden="true" className="text-slate-400">
+                ·
+              </span>
+              <span className="font-mono tabular-nums text-slate-700">
+                {formatMad(q.linkedInvoice.totalTtc)}
+              </span>
+              <span className="text-slate-500">
+                ({formatDateCasablanca(q.linkedInvoice.issueDate)})
+              </span>
+            </div>
+            {onOpenInvoiceInFinance && (
+              <button
+                type="button"
+                onClick={onOpenInvoiceInFinance}
+                className="inline-flex items-center gap-1 font-medium text-navy-900 hover:text-gold-600 self-start sm:self-auto"
+              >
+                <span>Voir dans Facturation</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Items Table */}
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
@@ -1856,6 +1969,11 @@ export function QuotationsPage() {
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <StatusText status={q.status} />
+                      {q.linkedInvoice && (
+                        <p className="mt-0.5 text-[11px] font-mono tabular-nums text-emerald-700">
+                          {q.linkedInvoice.reference} · {q.linkedInvoice.status}
+                        </p>
+                      )}
                     </td>
                     <td className="py-3.5 px-5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
@@ -1866,6 +1984,29 @@ export function QuotationsPage() {
                         >
                           Détail
                         </button>
+                        {(q.status === 'Accepté' || Boolean(q.linkedInvoice)) && (
+                          <button
+                            type="button"
+                            disabled={
+                              Boolean(q.linkedInvoice) || convertingId === q.id
+                            }
+                            onClick={() => handleConvertToInvoice(q)}
+                            title={
+                              q.linkedInvoice
+                                ? `Facture déjà créée : ${q.linkedInvoice.reference}`
+                                : `Convertir ${q.reference} en facture`
+                            }
+                            className={`px-2.5 py-1.5 rounded font-medium transition-colors ${
+                              q.linkedInvoice
+                                ? 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                                : 'bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60'
+                            }`}
+                          >
+                            {convertingId === q.id
+                              ? 'Conversion...'
+                              : 'Convertir en facture'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>

@@ -83,6 +83,8 @@ export interface InvoiceItemDto {
 export interface InvoiceDto {
   id: number;
   reference: string;
+  quotationId?: number | null;
+  quotationReference?: string | null;
   companyId: number;
   companyName: string;
   companyIf: string;

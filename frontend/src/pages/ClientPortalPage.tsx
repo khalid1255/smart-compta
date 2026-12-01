@@ -7,11 +7,18 @@ import {
   Download,
   Eye,
   Search,
+  Upload,
+  CheckCircle2,
+  XCircle,
+  Bell,
+  CheckCheck,
+  AlertCircle,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../services/api';
 import { StatCard } from '../components/StatCard';
 import { StatusText } from '../components/StatusBadge';
 import { DocumentPreviewModal } from '../components/DocumentPreviewModal';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { AiChatWorkspace } from '../components/AiChatWorkspace';
 import {
   formatAuditAction,
@@ -27,6 +34,7 @@ export type ClientTabId =
   | 'deadlines'
   | 'quotations'
   | 'invoices'
+  | 'notifications'
   | 'assistant';
 
 interface ClientDocumentItem {
@@ -37,6 +45,7 @@ interface ClientDocumentItem {
   originalFilename: string;
   mimeType: string;
   fileSize: number;
+  uploadedByRole?: 'ADMIN' | 'CLIENT';
   createdAt: string;
 }
 
@@ -88,7 +97,36 @@ interface ClientQuotationDto {
   paymentTerms: string | null;
   conditions: string | null;
   notes: string | null;
+  decisionStatus?: string | null;
+  decisionAt?: string | null;
+  decisionByCompanyId?: number | null;
   items?: ClientQuotationItemDto[];
+}
+
+interface ClientNotificationDto {
+  id: number;
+  recipientRole: 'ADMIN' | 'CLIENT';
+  companyId: number | null;
+  deadlineId: number | null;
+  eventType: string | null;
+  entityType: string | null;
+  entityId: number | null;
+  severity: 'INFO' | 'WARNING' | 'URGENT';
+  title: string;
+  message: string;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+interface ClientAccountStatementSummary {
+  totalInvoiced: number;
+  totalPaid: number;
+  totalRemaining: number;
+  activeInvoicesCount: number;
+  overdueInvoicesCount: number;
+  paidInvoicesCount: number;
+  unpaidOrPartialCount: number;
 }
 
 interface ClientInvoiceItemDto {
@@ -193,22 +231,35 @@ const DEADLINE_STATUSES = [
 export function ClientPortalPage({
   activeTab,
   onNavigateTab,
+  onUnreadCountChange,
 }: {
   activeTab: ClientTabId;
   onNavigateTab: (tab: ClientTabId) => void;
+  onUnreadCountChange?: (count: number) => void;
 }) {
   const [overview, setOverview] = useState<ClientOverviewResponse | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   // Documents tab state
   const [docs, setDocs] = useState<ClientDocumentItem[]>([]);
+  const [docCategories, setDocCategories] = useState<string[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [docSearch, setDocSearch] = useState('');
   const [docCategory, setDocCategory] = useState('ALL');
   const [docDateFrom, setDocDateFrom] = useState('');
   const [docDateTo, setDocDateTo] = useState('');
   const [previewDoc, setPreviewDoc] = useState<ClientDocumentItem | null>(null);
+  const [showUploadForm, setShowUploadForm] = useState(false);
+  const [uploadTitle, setUploadTitle] = useState('');
+  const [uploadCategory, setUploadCategory] = useState('Factures');
+  const [uploadDescription, setUploadDescription] = useState('');
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
 
   // Deadlines tab state
   const [deadlines, setDeadlines] = useState<ClientDeadlineItem[]>([]);
@@ -229,9 +280,16 @@ export function ClientPortalPage({
     id: number;
     reference: string;
   } | null>(null);
+  const [pendingDecision, setPendingDecision] = useState<{
+    quotation: ClientQuotationDto;
+    decision: 'Accepté' | 'Refusé';
+  } | null>(null);
+  const [submittingDecision, setSubmittingDecision] = useState(false);
 
-  // Invoices tab state
+  // Invoices & Account Statement tab state
   const [invoices, setInvoices] = useState<ClientInvoiceDto[]>([]);
+  const [statementSummary, setStatementSummary] =
+    useState<ClientAccountStatementSummary | null>(null);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const [invSearch, setInvSearch] = useState('');
   const [invStatus, setInvStatus] = useState('ALL');
@@ -242,6 +300,15 @@ export function ClientPortalPage({
     filename: string;
     url: string;
   } | null>(null);
+
+  // Notifications tab state
+  const [notifications, setNotifications] = useState<ClientNotificationDto[]>([]);
+  const [notifUnreadCount, setNotifUnreadCount] = useState(0);
+  const [loadingNotifs, setLoadingNotifs] = useState(false);
+  const [notifOnlyUnread, setNotifOnlyUnread] = useState(false);
+  const [notifSeverity, setNotifSeverity] = useState('ALL');
+  const [markingNotifId, setMarkingNotifId] = useState<number | null>(null);
+  const [markingAllNotifs, setMarkingAllNotifs] = useState(false);
 
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
@@ -271,10 +338,20 @@ export function ClientPortalPage({
       if (docDateTo) qs.set('dateTo', docDateTo);
       if (docSearch.trim()) qs.set('search', docSearch.trim());
 
-      const res = await apiRequest<{ items: ClientDocumentItem[] }>(
-        `/api/client/documents?${qs.toString()}`
-      );
+      const [res, catRes] = await Promise.all([
+        apiRequest<{ items: ClientDocumentItem[] }>(
+          `/api/client/documents?${qs.toString()}`
+        ),
+        apiRequest<{ categories: Array<{ id: number; name: string }> }>(
+          '/api/client/documents/categories'
+        ).catch(() => ({ categories: [] })),
+      ]);
       setDocs(res.items);
+      if (catRes.categories.length > 0) {
+        const names = catRes.categories.map((c) => c.name);
+        setDocCategories(names);
+        setUploadCategory((prev) => (names.includes(prev) ? prev : names[0]));
+      }
     } catch (err) {
       setError(
         err instanceof ApiError
@@ -285,6 +362,101 @@ export function ClientPortalPage({
       setLoadingDocs(false);
     }
   }, [docCategory, docDateFrom, docDateTo, docSearch]);
+
+  const handleClientDocumentUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionFeedback(null);
+
+    if (uploadTitle.trim().length < 2) {
+      setActionFeedback({
+        type: 'error',
+        message: 'Le titre du document doit contenir au moins 2 caractères.',
+      });
+      return;
+    }
+    if (!uploadCategory.trim()) {
+      setActionFeedback({
+        type: 'error',
+        message: 'Veuillez sélectionner une catégorie.',
+      });
+      return;
+    }
+    if (!uploadFile) {
+      setActionFeedback({
+        type: 'error',
+        message: 'Veuillez sélectionner un fichier (PDF, JPG ou PNG).',
+      });
+      return;
+    }
+
+    const lowerName = uploadFile.name.toLowerCase();
+    const validExt =
+      lowerName.endsWith('.pdf') ||
+      lowerName.endsWith('.jpg') ||
+      lowerName.endsWith('.jpeg') ||
+      lowerName.endsWith('.png');
+    if (!validExt) {
+      setActionFeedback({
+        type: 'error',
+        message:
+          'Format de fichier non autorisé. Formats acceptés : PDF, JPG, JPEG, PNG.',
+      });
+      return;
+    }
+
+    if (uploadFile.size > 10 * 1024 * 1024) {
+      setActionFeedback({
+        type: 'error',
+        message: 'Le fichier dépasse la limite autorisée de 10 Mo.',
+      });
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('title', uploadTitle.trim());
+    formData.append('category', uploadCategory.trim());
+    if (uploadDescription.trim()) {
+      formData.append('description', uploadDescription.trim());
+    }
+    formData.append('file', uploadFile);
+
+    setUploadingDoc(true);
+    try {
+      const res = await apiRequest<{ document: ClientDocumentItem }>(
+        '/api/client/documents',
+        {
+          method: 'POST',
+          body: formData,
+        }
+      );
+      setActionFeedback({
+        type: 'success',
+        message: `Document « ${res.document.title} » déposé et transmis au cabinet.`,
+      });
+      setUploadTitle('');
+      setUploadDescription('');
+      setUploadFile(null);
+      setShowUploadForm(false);
+      await loadClientDocuments();
+      if (onUnreadCountChange) {
+        apiRequest<{ unreadCount: number }>(
+          '/api/client/notifications?unreadOnly=true&limit=1'
+        )
+          .then((n) => onUnreadCountChange(n.unreadCount))
+          .catch(() => {});
+      }
+    } catch (err) {
+      setActionFeedback({
+        type: 'error',
+        message:
+          err instanceof ApiError
+            ? err.message
+            : 'Erreur lors du téléversement du document.',
+      });
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
 
   const loadClientDeadlines = useCallback(async () => {
     setLoadingDeadlines(true);
@@ -347,16 +519,69 @@ export function ClientPortalPage({
     }
   };
 
+  const handleConfirmQuotationDecision = async () => {
+    if (!pendingDecision) return;
+    setSubmittingDecision(true);
+    setActionFeedback(null);
+    try {
+      const res = await apiRequest<{ quotation: ClientQuotationDto }>(
+        `/api/client/quotations/${pendingDecision.quotation.id}/decision`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ decision: pendingDecision.decision }),
+        }
+      );
+      setActionFeedback({
+        type: 'success',
+        message:
+          pendingDecision.decision === 'Accepté'
+            ? `Devis ${res.quotation.reference} accepté. Le cabinet a été notifié.`
+            : `Devis ${res.quotation.reference} refusé. Le cabinet a été notifié.`,
+      });
+      if (selectedQuote && selectedQuote.id === res.quotation.id) {
+        setSelectedQuote(res.quotation);
+      }
+      setPendingDecision(null);
+      await loadClientQuotations();
+      if (onUnreadCountChange) {
+        apiRequest<{ unreadCount: number }>(
+          '/api/client/notifications?unreadOnly=true&limit=1'
+        )
+          .then((n) => onUnreadCountChange(n.unreadCount))
+          .catch(() => {});
+      }
+    } catch (err) {
+      setActionFeedback({
+        type: 'error',
+        message:
+          err instanceof ApiError
+            ? err.message
+            : 'Impossible d’enregistrer votre décision sur ce devis.',
+      });
+      setPendingDecision(null);
+    } finally {
+      setSubmittingDecision(false);
+    }
+  };
+
   const loadClientInvoices = useCallback(async () => {
     setLoadingInvoices(true);
     try {
       const qs = new URLSearchParams();
       if (invStatus !== 'ALL') qs.set('status', invStatus);
       if (invSearch.trim()) qs.set('search', invSearch.trim());
-      const res = await apiRequest<{ items: ClientInvoiceDto[] }>(
-        `/api/client/invoices?${qs.toString()}`
-      );
+      const [res, statementRes] = await Promise.all([
+        apiRequest<{ items: ClientInvoiceDto[] }>(
+          `/api/client/invoices?${qs.toString()}`
+        ),
+        apiRequest<{ summary: ClientAccountStatementSummary }>(
+          '/api/client/account-statement'
+        ).catch(() => null),
+      ]);
       setInvoices(res.items);
+      if (statementRes?.summary) {
+        setStatementSummary(statementRes.summary);
+      }
     } catch (err) {
       setError(
         err instanceof ApiError
@@ -383,7 +608,80 @@ export function ClientPortalPage({
     }
   };
 
+  const loadClientNotifications = useCallback(async () => {
+    setLoadingNotifs(true);
+    try {
+      const qs = new URLSearchParams({ limit: '100' });
+      if (notifOnlyUnread) qs.set('unreadOnly', 'true');
+      if (notifSeverity !== 'ALL') qs.set('severity', notifSeverity);
+      const res = await apiRequest<{
+        items: ClientNotificationDto[];
+        unreadCount: number;
+      }>(`/api/client/notifications?${qs.toString()}`);
+      setNotifications(res.items);
+      setNotifUnreadCount(res.unreadCount);
+      onUnreadCountChange?.(res.unreadCount);
+    } catch (err) {
+      setActionFeedback({
+        type: 'error',
+        message:
+          err instanceof ApiError
+            ? err.message
+            : 'Impossible de charger vos notifications.',
+      });
+    } finally {
+      setLoadingNotifs(false);
+    }
+  }, [notifOnlyUnread, notifSeverity, onUnreadCountChange]);
+
+  const handleMarkNotificationRead = async (notificationId: number) => {
+    setMarkingNotifId(notificationId);
+    try {
+      const res = await apiRequest<{ unreadCount: number }>(
+        `/api/client/notifications/${notificationId}/read`,
+        { method: 'PATCH' }
+      );
+      setNotifUnreadCount(res.unreadCount);
+      onUnreadCountChange?.(res.unreadCount);
+      await loadClientNotifications();
+    } catch (err) {
+      setActionFeedback({
+        type: 'error',
+        message:
+          err instanceof ApiError
+            ? err.message
+            : 'Impossible de marquer cette notification comme lue.',
+      });
+    } finally {
+      setMarkingNotifId(null);
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    setMarkingAllNotifs(true);
+    try {
+      const res = await apiRequest<{ unreadCount: number }>(
+        '/api/client/notifications/read-all',
+        { method: 'POST' }
+      );
+      setNotifUnreadCount(res.unreadCount);
+      onUnreadCountChange?.(res.unreadCount);
+      await loadClientNotifications();
+    } catch (err) {
+      setActionFeedback({
+        type: 'error',
+        message:
+          err instanceof ApiError
+            ? err.message
+            : 'Impossible de marquer les notifications comme lues.',
+      });
+    } finally {
+      setMarkingAllNotifs(false);
+    }
+  };
+
   useEffect(() => {
+    setActionFeedback(null);
     if (activeTab === 'overview') {
       void loadOverview();
     } else if (activeTab === 'documents') {
@@ -394,6 +692,8 @@ export function ClientPortalPage({
       void loadClientQuotations();
     } else if (activeTab === 'invoices') {
       void loadClientInvoices();
+    } else if (activeTab === 'notifications') {
+      void loadClientNotifications();
     }
   }, [
     activeTab,
@@ -402,10 +702,28 @@ export function ClientPortalPage({
     loadClientDeadlines,
     loadClientQuotations,
     loadClientInvoices,
+    loadClientNotifications,
   ]);
 
   // Tab: Mes documents
   if (activeTab === 'documents') {
+    const availableCategories =
+      docCategories.length > 0
+        ? docCategories
+        : [
+            'Déclarations TVA',
+            'Déclarations IS',
+            'Déclarations IR',
+            'Documents CNSS',
+            'Bilans',
+            'États financiers',
+            'Factures',
+            'Contrats',
+            'Attestations',
+            'Documents juridiques',
+            'Autres',
+          ];
+
     return (
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -414,22 +732,167 @@ export function ClientPortalPage({
               Mes documents
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Consultation et téléchargement sécurisé en lecture seule
+              Consultation, téléchargement et dépôt de pièces justificatives pour votre entreprise
             </p>
           </div>
-          <button
-            type="button"
-            onClick={loadClientDocuments}
-            disabled={loadingDocs}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 self-start sm:self-auto"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${loadingDocs ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            <span>Actualiser</span>
-          </button>
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => {
+                setActionFeedback(null);
+                setShowUploadForm((prev) => !prev);
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{showUploadForm ? 'Fermer le formulaire' : 'Déposer un document'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={loadClientDocuments}
+              disabled={loadingDocs}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loadingDocs ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Actualiser</span>
+            </button>
+          </div>
         </div>
+
+        {actionFeedback && (
+          <div
+            role="status"
+            className={`px-4 py-3 rounded-md border text-xs flex items-center justify-between gap-3 ${
+              actionFeedback.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-red-800'
+            }`}
+          >
+            <span>{actionFeedback.message}</span>
+            <button
+              type="button"
+              onClick={() => setActionFeedback(null)}
+              className="underline shrink-0"
+            >
+              Fermer
+            </button>
+          </div>
+        )}
+
+        {showUploadForm && (
+          <form
+            onSubmit={handleClientDocumentUpload}
+            className="bg-white border border-slate-200 rounded-lg p-5 space-y-4"
+          >
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Transmettre un document au cabinet
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Formats autorisés : PDF, JPG, JPEG, PNG (taille maximale : 10 Mo)
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="client-doc-title"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Titre du document *
+                </label>
+                <input
+                  id="client-doc-title"
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={180}
+                  value={uploadTitle}
+                  onChange={(e) => setUploadTitle(e.target.value)}
+                  placeholder="Ex : Facture fournisseur Mars 2026"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="client-doc-category"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Catégorie *
+                </label>
+                <select
+                  id="client-doc-category"
+                  value={uploadCategory}
+                  onChange={(e) => setUploadCategory(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md bg-white text-slate-700"
+                >
+                  {availableCategories.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="client-doc-file"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Fichier (PDF, JPG, PNG) *
+                </label>
+                <input
+                  id="client-doc-file"
+                  type="file"
+                  required
+                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                  onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white file:mr-3 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-medium file:bg-slate-100 file:text-slate-700"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="client-doc-desc"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Commentaire / Précision (optionnel)
+                </label>
+                <input
+                  id="client-doc-desc"
+                  type="text"
+                  maxLength={500}
+                  value={uploadDescription}
+                  onChange={(e) => setUploadDescription(e.target.value)}
+                  placeholder="Précision utile pour votre comptable..."
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowUploadForm(false)}
+                disabled={uploadingDoc}
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                disabled={uploadingDoc}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-navy-900 rounded-md hover:bg-navy-800 disabled:opacity-60"
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{uploadingDoc ? 'Envoi en cours...' : 'Envoyer le document'}</span>
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Filters */}
         <div className="bg-white border border-slate-200 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -455,19 +918,7 @@ export function ClientPortalPage({
             className="px-3 py-2 text-xs border border-slate-200 rounded-md bg-white text-slate-700"
           >
             <option value="ALL">Toutes catégories</option>
-            {[
-              'Déclarations TVA',
-              'Déclarations IS',
-              'Déclarations IR',
-              'Documents CNSS',
-              'Bilans',
-              'États financiers',
-              'Factures',
-              'Contrats',
-              'Attestations',
-              'Documents juridiques',
-              'Autres',
-            ].map((c) => (
+            {availableCategories.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
@@ -508,6 +959,7 @@ export function ClientPortalPage({
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
                     <th className="py-3 px-5">Document</th>
                     <th className="py-3 px-4">Catégorie</th>
+                    <th className="py-3 px-4">Source</th>
                     <th className="py-3 px-4">Date de dépôt</th>
                     <th className="py-3 px-5 text-right">Consultation</th>
                   </tr>
@@ -530,6 +982,19 @@ export function ClientPortalPage({
                       </td>
                       <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
                         {doc.category}
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${
+                            doc.uploadedByRole === 'CLIENT'
+                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                              : 'bg-slate-100 text-slate-700 border border-slate-200'
+                          }`}
+                        >
+                          {doc.uploadedByRole === 'CLIENT'
+                            ? 'Votre entreprise'
+                            : 'Cabinet'}
+                        </span>
                       </td>
                       <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
                         {formatDateTimeCasablanca(doc.createdAt)}
@@ -809,12 +1274,42 @@ export function ClientPortalPage({
                   <StatusText status={selectedQuote.status} />
                 </div>
                 <h2 className="text-lg font-semibold text-slate-900">
-                  Détail du devis · Lecture seule
+                  Détail du devis
                 </h2>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedQuote.status === 'Envoyé' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPendingDecision({
+                        quotation: selectedQuote,
+                        decision: 'Accepté',
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium bg-emerald-700 text-white hover:bg-emerald-800"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Accepter</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPendingDecision({
+                        quotation: selectedQuote,
+                        decision: 'Refusé',
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium bg-red-700 text-white hover:bg-red-800"
+                  >
+                    <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Refuser</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -838,6 +1333,40 @@ export function ClientPortalPage({
               </a>
             </div>
           </div>
+
+          {actionFeedback && (
+            <div
+              role="status"
+              className={`px-4 py-3 rounded-md border text-xs flex items-center justify-between gap-3 ${
+                actionFeedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-red-50 border-red-200 text-red-800'
+              }`}
+            >
+              <span>{actionFeedback.message}</span>
+              <button
+                type="button"
+                onClick={() => setActionFeedback(null)}
+                className="underline shrink-0"
+              >
+                Fermer
+              </button>
+            </div>
+          )}
+
+          {selectedQuote.decisionAt && (
+            <div className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 text-xs text-slate-700 flex items-center justify-between gap-3">
+              <span>
+                Décision enregistrée :{' '}
+                <strong className="font-semibold">
+                  {selectedQuote.decisionStatus || selectedQuote.status}
+                </strong>
+              </span>
+              <span className="font-mono tabular-nums text-slate-500">
+                {formatDateTimeCasablanca(selectedQuote.decisionAt)}
+              </span>
+            </div>
+          )}
 
           <div className="bg-white border border-slate-200 rounded-lg p-6 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
             <div>
@@ -1004,6 +1533,29 @@ export function ClientPortalPage({
             }
             onClose={() => setPreviewQuote(null)}
           />
+
+          <ConfirmDialog
+            open={Boolean(pendingDecision)}
+            title={
+              pendingDecision?.decision === 'Accepté'
+                ? `Accepter le devis ${pendingDecision.quotation.reference}`
+                : `Refuser le devis ${pendingDecision?.quotation.reference || ''}`
+            }
+            description={
+              pendingDecision?.decision === 'Accepté'
+                ? `Confirmez-vous l'acceptation définitive de ce devis d'un montant de ${formatMad(pendingDecision.quotation.totalTtc)} ? Cette décision est définitive et sera transmise immédiatement à votre cabinet.`
+                : `Confirmez-vous le refus du devis ${pendingDecision?.quotation.reference || ''} ? Cette décision est définitive et sera transmise au cabinet.`
+            }
+            confirmLabel={
+              pendingDecision?.decision === 'Accepté'
+                ? 'Confirmer l’acceptation'
+                : 'Confirmer le refus'
+            }
+            tone={pendingDecision?.decision === 'Accepté' ? 'navy' : 'danger'}
+            loading={submittingDecision}
+            onConfirm={handleConfirmQuotationDecision}
+            onCancel={() => setPendingDecision(null)}
+          />
         </div>
       );
     }
@@ -1014,7 +1566,7 @@ export function ClientPortalPage({
           <div>
             <h2 className="text-lg font-semibold text-slate-900">Mes devis</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Consultation et téléchargement PDF de vos devis · Lecture seule
+              Consultation, validation et téléchargement PDF de vos devis
             </p>
           </div>
           <button
@@ -1030,6 +1582,26 @@ export function ClientPortalPage({
             <span>Actualiser</span>
           </button>
         </div>
+
+        {actionFeedback && (
+          <div
+            role="status"
+            className={`px-4 py-3 rounded-md border text-xs flex items-center justify-between gap-3 ${
+              actionFeedback.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-red-800'
+            }`}
+          >
+            <span>{actionFeedback.message}</span>
+            <button
+              type="button"
+              onClick={() => setActionFeedback(null)}
+              className="underline shrink-0"
+            >
+              Fermer
+            </button>
+          </div>
+        )}
 
         <div className="bg-white border border-slate-200 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="relative">
@@ -1108,9 +1680,44 @@ export function ClientPortalPage({
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <StatusText status={q.status} />
+                        {q.decisionAt && (
+                          <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                            {formatDateCasablanca(q.decisionAt)}
+                          </p>
+                        )}
                       </td>
                       <td className="py-3.5 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
+                          {q.status === 'Envoyé' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPendingDecision({
+                                    quotation: q,
+                                    decision: 'Accepté',
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-emerald-700 text-white hover:bg-emerald-800"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Accepter</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPendingDecision({
+                                    quotation: q,
+                                    decision: 'Refusé',
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-red-700 text-white hover:bg-red-800"
+                              >
+                                <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Refuser</span>
+                              </button>
+                            </>
+                          )}
                           <button
                             type="button"
                             onClick={() => openClientQuotationDetail(q.id)}
@@ -1158,6 +1765,29 @@ export function ClientPortalPage({
             previewQuote ? `/api/client/quotations/${previewQuote.id}/pdf` : ''
           }
           onClose={() => setPreviewQuote(null)}
+        />
+
+        <ConfirmDialog
+          open={Boolean(pendingDecision)}
+          title={
+            pendingDecision?.decision === 'Accepté'
+              ? `Accepter le devis ${pendingDecision.quotation.reference}`
+              : `Refuser le devis ${pendingDecision?.quotation.reference || ''}`
+          }
+          description={
+            pendingDecision?.decision === 'Accepté'
+              ? `Confirmez-vous l'acceptation définitive de ce devis d'un montant de ${formatMad(pendingDecision.quotation.totalTtc)} ? Cette décision est définitive et sera transmise immédiatement à votre cabinet.`
+              : `Confirmez-vous le refus du devis ${pendingDecision?.quotation.reference || ''} ? Cette décision est définitive et sera transmise au cabinet.`
+          }
+          confirmLabel={
+            pendingDecision?.decision === 'Accepté'
+              ? 'Confirmer l’acceptation'
+              : 'Confirmer le refus'
+          }
+          tone={pendingDecision?.decision === 'Accepté' ? 'navy' : 'danger'}
+          loading={submittingDecision}
+          onConfirm={handleConfirmQuotationDecision}
+          onCancel={() => setPendingDecision(null)}
         />
       </div>
     );
@@ -1359,25 +1989,78 @@ export function ClientPortalPage({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">
-              Mes factures et paiements
+              Mes factures, paiements et relevé de compte
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Consultation en lecture seule de vos factures et reçus PDF
+              Consultation de vos factures, reçus PDF et téléchargement de votre relevé de compte
             </p>
           </div>
-          <button
-            type="button"
-            onClick={loadClientInvoices}
-            disabled={loadingInvoices}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 self-start sm:self-auto"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${loadingInvoices ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            <span>Actualiser</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() =>
+                setPreviewInvoicePdf({
+                  title: 'Relevé de compte client',
+                  filename: 'Releve_Compte.pdf',
+                  url: '/api/client/account-statement/pdf',
+                })
+              }
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+            >
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Aperçu relevé PDF</span>
+            </button>
+            <a
+              href="/api/client/account-statement/pdf"
+              download="Releve_Compte.pdf"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Télécharger relevé PDF</span>
+            </a>
+            <button
+              type="button"
+              onClick={loadClientInvoices}
+              disabled={loadingInvoices}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loadingInvoices ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Actualiser</span>
+            </button>
+          </div>
         </div>
+
+        {statementSummary && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard
+              label="Total facturé TTC"
+              value={formatMad(statementSummary.totalInvoiced)}
+              detail={`${statementSummary.activeInvoicesCount} facture(s) active(s)`}
+            />
+            <StatCard
+              label="Total payé"
+              value={formatMad(statementSummary.totalPaid)}
+              detail={`${statementSummary.paidInvoicesCount} facture(s) soldée(s)`}
+            />
+            <StatCard
+              label="Solde restant dû"
+              value={formatMad(statementSummary.totalRemaining)}
+              detail={`${statementSummary.unpaidOrPartialCount} facture(s) à régler`}
+              tone={statementSummary.totalRemaining > 0 ? 'gold' : 'neutral'}
+            />
+            <StatCard
+              label="Factures en retard"
+              value={statementSummary.overdueInvoicesCount}
+              detail="Échéances dépassées"
+              tone={
+                statementSummary.overdueInvoicesCount > 0 ? 'danger' : 'neutral'
+              }
+            />
+          </div>
+        )}
 
         <div className="bg-white border border-slate-200 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="relative">
@@ -1493,6 +2176,242 @@ export function ClientPortalPage({
                 </tbody>
               </table>
             </div>
+          )}
+        </div>
+
+        <DocumentPreviewModal
+          open={Boolean(previewInvoicePdf)}
+          title={previewInvoicePdf?.title || ''}
+          filename={previewInvoicePdf?.filename || ''}
+          mimeType="application/pdf"
+          downloadUrl={previewInvoicePdf?.url || ''}
+          onClose={() => setPreviewInvoicePdf(null)}
+        />
+      </div>
+    );
+  }
+
+  // Tab: Notifications
+  if (activeTab === 'notifications') {
+    const severityStyle = (severity: ClientNotificationDto['severity']) => {
+      if (severity === 'URGENT') {
+        return 'bg-red-50 text-red-800 border-red-200';
+      }
+      if (severity === 'WARNING') {
+        return 'bg-amber-50 text-amber-800 border-amber-200';
+      }
+      return 'bg-slate-100 text-slate-700 border-slate-200';
+    };
+
+    const getEntityAction = (n: ClientNotificationDto) => {
+      if (n.entityType === 'QUOTATION') {
+        return { label: 'Voir mes devis', tab: 'quotations' as ClientTabId };
+      }
+      if (n.entityType === 'INVOICE' || n.entityType === 'PAYMENT') {
+        return { label: 'Voir mes factures', tab: 'invoices' as ClientTabId };
+      }
+      if (n.entityType === 'DOCUMENT') {
+        return { label: 'Voir mes documents', tab: 'documents' as ClientTabId };
+      }
+      if (n.deadlineId) {
+        return { label: 'Voir mes échéances', tab: 'deadlines' as ClientTabId };
+      }
+      return null;
+    };
+
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-slate-900">
+                Mes notifications
+              </h2>
+              {notifUnreadCount > 0 && (
+                <span className="px-2 py-0.5 rounded bg-gold-500/15 text-gold-700 border border-gold-500/30 text-xs font-mono font-semibold">
+                  {notifUnreadCount} non lue(s)
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Alertes sur vos devis, factures, paiements, documents et échéances fiscales
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            {notifUnreadCount > 0 && (
+              <button
+                type="button"
+                onClick={handleMarkAllNotificationsRead}
+                disabled={markingAllNotifs}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 disabled:opacity-60"
+              >
+                <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {markingAllNotifs ? 'Traitement...' : 'Tout marquer lu'}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={loadClientNotifications}
+              disabled={loadingNotifs}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loadingNotifs ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Actualiser</span>
+            </button>
+          </div>
+        </div>
+
+        {actionFeedback && (
+          <div
+            role="status"
+            className={`px-4 py-3 rounded-md border text-xs flex items-center justify-between gap-3 ${
+              actionFeedback.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-red-800'
+            }`}
+          >
+            <span>{actionFeedback.message}</span>
+            <button
+              type="button"
+              onClick={() => setActionFeedback(null)}
+              className="underline shrink-0"
+            >
+              Fermer
+            </button>
+          </div>
+        )}
+
+        <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setNotifOnlyUnread(false)}
+              className={`px-3 py-1.5 rounded text-xs font-medium border ${
+                !notifOnlyUnread
+                  ? 'bg-navy-900 text-white border-navy-900'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              Toutes
+            </button>
+            <button
+              type="button"
+              onClick={() => setNotifOnlyUnread(true)}
+              className={`px-3 py-1.5 rounded text-xs font-medium border ${
+                notifOnlyUnread
+                  ? 'bg-navy-900 text-white border-navy-900'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              Non lues ({notifUnreadCount})
+            </button>
+          </div>
+
+          <select
+            value={notifSeverity}
+            onChange={(e) => setNotifSeverity(e.target.value)}
+            aria-label="Filtrer par priorité"
+            className="px-3 py-1.5 text-xs border border-slate-200 rounded-md bg-white text-slate-700"
+          >
+            <option value="ALL">Toutes priorités</option>
+            <option value="INFO">Information</option>
+            <option value="WARNING">Attention</option>
+            <option value="URGENT">Urgent</option>
+          </select>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          {loadingNotifs && notifications.length === 0 ? (
+            <div className="p-8 text-xs text-slate-500">
+              Chargement de vos notifications...
+            </div>
+          ) : notifications.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <Bell
+                className="h-7 w-7 mx-auto text-slate-300"
+                aria-hidden="true"
+              />
+              <p className="text-xs text-slate-500">
+                Aucune notification à afficher pour les filtres sélectionnés.
+              </p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {notifications.map((n) => {
+                const action = getEntityAction(n);
+                return (
+                  <li
+                    key={n.id}
+                    className={`p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 ${
+                      n.isRead ? 'bg-white' : 'bg-amber-50/35'
+                    }`}
+                  >
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-medium ${severityStyle(
+                            n.severity
+                          )}`}
+                        >
+                          <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                          <span>
+                            {n.severity === 'URGENT'
+                              ? 'Urgent'
+                              : n.severity === 'WARNING'
+                              ? 'Attention'
+                              : 'Info'}
+                          </span>
+                        </span>
+                        {!n.isRead && (
+                          <span className="text-[11px] font-semibold text-gold-700">
+                            Nouveau
+                          </span>
+                        )}
+                        <span className="font-mono tabular-nums text-slate-400">
+                          {formatDateTimeCasablanca(n.createdAt)}
+                        </span>
+                      </div>
+                      <h3 className="text-sm font-semibold text-slate-900">
+                        {n.title}
+                      </h3>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        {n.message}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {action && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateTab(action.tab)}
+                          className="px-3 py-1.5 rounded border border-slate-200 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 whitespace-nowrap"
+                        >
+                          {action.label}
+                        </button>
+                      )}
+                      {!n.isRead && (
+                        <button
+                          type="button"
+                          disabled={markingNotifId === n.id}
+                          onClick={() => handleMarkNotificationRead(n.id)}
+                          className="px-3 py-1.5 rounded bg-navy-900 text-white text-xs font-medium hover:bg-navy-800 whitespace-nowrap disabled:opacity-60"
+                        >
+                          {markingNotifId === n.id
+                            ? 'Enregistrement...'
+                            : 'Marquer lue'}
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
       </div>

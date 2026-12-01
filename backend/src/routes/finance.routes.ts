@@ -53,8 +53,10 @@ import {
 } from '../services/paymentReminders.service.ts';
 import {
   getAdminPaymentById,
+  getClientAccountStatement,
   getClientPaymentById,
   listAdminPayments,
+  listClientPayments,
   PAYMENT_METHODS,
   recordPayment,
   voidPayment,
@@ -1209,6 +1211,66 @@ export function createFinanceRouter(): Router {
         sendPdfBuffer(res, pdfBuffer, `${payment.receiptReference}.pdf`, inline);
       } catch (err) {
         sendFinanceError(res, err, 'Erreur lors de la génération du reçu PDF.');
+      }
+    }
+  );
+
+  router.get('/client/account-statement', requireClient, (req, res) => {
+    if (req.auth?.role !== 'CLIENT') {
+      res.status(403).json({ error: 'Accès refusé.' });
+      return;
+    }
+    try {
+      const statement = getClientAccountStatement(req.auth.companyId);
+      res.json(statement);
+    } catch (err) {
+      sendFinanceError(
+        res,
+        err,
+        'Erreur lors du chargement du relevé de compte.'
+      );
+    }
+  });
+
+  router.get(
+    '/client/account-statement/pdf',
+    requireClient,
+    async (req, res) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
+        return;
+      }
+      try {
+        const details = getCompanyDetails(req.auth.companyId);
+        if (!details) {
+          res.status(404).json({ error: 'Entreprise introuvable.' });
+          return;
+        }
+        const company = details.company;
+        const invoices = listClientInvoices(req.auth.companyId);
+        const payments = listClientPayments(req.auth.companyId);
+        const settings = getBusinessSettings();
+        const finSettings = getFinancialSettings();
+        const pdfBuffer = await generateClientStatementPdfBuffer(
+          company,
+          invoices,
+          payments,
+          settings,
+          finSettings
+        );
+        const inline = req.query.inline === '1' || req.query.inline === 'true';
+        sendPdfBuffer(
+          res,
+          pdfBuffer,
+          `Releve_Compte_${company.companyName}.pdf`,
+          inline
+        );
+      } catch (err) {
+        sendFinanceError(
+          res,
+          err,
+          'Erreur lors de la génération du relevé de compte PDF.'
+        );
       }
     }
   );
