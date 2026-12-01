@@ -147,6 +147,13 @@ export function hasExistingBusinessData(dbFile: string): boolean {
   } catch {
     // If an existing database or its active WAL cannot be safely inspected
     // read-only, refuse silent fallback so potential business data is never hidden.
+    try {
+      if (fs.statSync(dbFile).size > 0) {
+        return true;
+      }
+    } catch {
+      return true;
+    }
     const walFile = `${dbFile}-wal`;
     if (fs.existsSync(walFile)) {
       try {
@@ -174,22 +181,57 @@ export function getAppConfig(): AppConfig {
   const defaultDataDir = path.resolve(cwd, './data');
 
   let dataDir: string;
+  let dbPath: string;
   let dbSelectionSource: DbSelectionSource;
 
-  if (envDbPath) {
-    const resolvedDb = path.resolve(cwd, envDbPath);
+  const resolvedEnvDb =
+    envDbPath && envDbPath !== ':memory:' ? path.resolve(cwd, envDbPath) : '';
+  const envDbIsExistingDir =
+    Boolean(resolvedEnvDb) &&
+    fs.existsSync(resolvedEnvDb) &&
+    (() => {
+      try {
+        return fs.statSync(resolvedEnvDb).isDirectory();
+      } catch {
+        return false;
+      }
+    })();
+
+  if (envDbPath === ':memory:') {
+    dataDir = envDataDir ? path.resolve(cwd, envDataDir) : defaultDataDir;
+    dbPath = ':memory:';
+    dbSelectionSource = 'explicit-db-path';
+  } else if (envDbPath && !envDbIsExistingDir) {
+    dbPath = resolvedEnvDb;
     dataDir = envDataDir
       ? path.resolve(cwd, envDataDir)
-      : path.dirname(resolvedDb);
+      : path.dirname(resolvedEnvDb);
+    dbSelectionSource = 'explicit-db-path';
+  } else if (envDbIsExistingDir && envDataDir) {
+    console.warn(
+      `SMART COMPTA AVERTISSEMENT: DB_PATH (${resolvedEnvDb}) pointe vers un dossier et non un fichier SQLite ; utilisation de DATA_DIR.`
+    );
+    dataDir = path.resolve(cwd, envDataDir);
+    dbPath = path.join(dataDir, 'smart_compta.sqlite');
+    dbSelectionSource = 'explicit-data-dir';
+  } else if (envDbIsExistingDir) {
+    console.warn(
+      `SMART COMPTA AVERTISSEMENT: DB_PATH (${resolvedEnvDb}) pointe vers un dossier ; utilisation de smart_compta.sqlite dans ce dossier.`
+    );
+    dataDir = resolvedEnvDb;
+    dbPath = path.join(resolvedEnvDb, 'smart_compta.sqlite');
     dbSelectionSource = 'explicit-db-path';
   } else if (envDataDir) {
     dataDir = path.resolve(cwd, envDataDir);
+    dbPath = path.join(dataDir, 'smart_compta.sqlite');
     dbSelectionSource = 'explicit-data-dir';
   } else if (forcedFallbackDataDir) {
     dataDir = forcedFallbackDataDir;
+    dbPath = path.join(dataDir, 'smart_compta.sqlite');
     dbSelectionSource = 'temp-fallback';
   } else if (cachedDefaultDataDir && cachedDefaultDataDir.cwd === cwd) {
     dataDir = cachedDefaultDataDir.dataDir;
+    dbPath = path.join(dataDir, 'smart_compta.sqlite');
     dbSelectionSource = cachedDefaultDataDir.source;
   } else {
     const defaultDbFile = path.join(defaultDataDir, 'smart_compta.sqlite');
@@ -204,17 +246,20 @@ export function getAppConfig(): AppConfig {
       dataDir = getFallbackDataDir();
       dbSelectionSource = 'temp-fallback';
     }
+    dbPath = path.join(dataDir, 'smart_compta.sqlite');
     cachedDefaultDataDir = { cwd, dataDir, source: dbSelectionSource };
   }
 
-  const dbPath = envDbPath
-    ? path.resolve(cwd, envDbPath)
-    : path.join(dataDir, 'smart_compta.sqlite');
-  const documentsDir = path.join(path.dirname(dbPath), 'documents');
+  const documentsDir =
+    dbPath === ':memory:'
+      ? path.join(dataDir, 'documents')
+      : path.join(path.dirname(dbPath), 'documents');
   const envBackupDir = (process.env.BACKUP_DIR || '').trim();
   const backupsDir = envBackupDir
     ? path.resolve(cwd, envBackupDir)
-    : path.join(path.dirname(dbPath), 'backups');
+    : dbPath === ':memory:'
+      ? path.join(dataDir, 'backups')
+      : path.join(path.dirname(dbPath), 'backups');
   const maxMb = Math.max(1, Number(process.env.MAX_UPLOAD_SIZE_MB || 10));
 
   const rawGeminiKey = (process.env.GEMINI_API_KEY || '').trim();

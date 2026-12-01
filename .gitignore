@@ -6,3 +6,27 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# SQLite databases
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+
+# Sensitive application data
+data/
+documents/
+
+# Backups
+backups/
+**/backups/
+backups-manifest.json
+
+# Workspace artifacts
+Khalid@199800/
+.aistudio/
+
+# Environment files
+.env
+.env.*
+!.env.example

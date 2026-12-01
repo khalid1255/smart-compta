@@ -157,4 +157,44 @@ describe('SMART COMPTA — Persistance SQLite, sélection du chemin & sécurité
       }
     }
   });
+
+  it('4. Refuse le fallback silencieux si un fichier SQLite non vide est illisible en lecture seule', () => {
+    const workDir = path.join(rootTempDir, 'unreadable-wal-db');
+    const dataDir = path.join(workDir, 'data');
+    const dbFile = path.join(dataDir, 'smart_compta.sqlite');
+    fs.mkdirSync(dataDir, { recursive: true });
+
+    // Non-empty file that fails read-only SQLite inspection without a -wal sidecar
+    fs.writeFileSync(dbFile, Buffer.from('SQLite format 3\0corrupt-or-locked'));
+    assert.equal(hasExistingBusinessData(dbFile), true);
+  });
+
+  it('5. Gère DB_PATH pointant vers un dossier existant sans échouer à l’ouverture SQLite', () => {
+    closeDb();
+    resetCachedDbResolution();
+
+    const dirAsDb = path.join(rootTempDir, 'dir-as-db');
+    const validDataDir = path.join(rootTempDir, 'valid-data-dir');
+    fs.mkdirSync(dirAsDb, { recursive: true });
+    fs.mkdirSync(validDataDir, { recursive: true });
+
+    process.env.DATA_DIR = validDataDir;
+    process.env.DB_PATH = dirAsDb;
+    const cfgWithDataDir = getAppConfig();
+    assert.equal(
+      cfgWithDataDir.dbPath,
+      path.join(validDataDir, 'smart_compta.sqlite')
+    );
+    assert.equal(cfgWithDataDir.dbSelectionSource, 'explicit-data-dir');
+
+    delete process.env.DATA_DIR;
+    const cfgWithoutDataDir = getAppConfig();
+    assert.equal(
+      cfgWithoutDataDir.dbPath,
+      path.join(dirAsDb, 'smart_compta.sqlite')
+    );
+    const db = initDatabase(cfgWithoutDataDir.dbPath);
+    runMigrations(db);
+    closeDb();
+  });
 });

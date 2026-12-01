@@ -51,6 +51,7 @@ async function startServer() {
           process.env.DISABLE_HMR === 'true'
             ? false
             : { server: httpServer },
+        ws: { server: httpServer },
       },
       appType: 'spa',
     });
