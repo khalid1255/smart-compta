@@ -54,6 +54,40 @@ function parseId(raw: string | string[]): number | null {
   return Number.isSafeInteger(num) && num > 0 ? num : null;
 }
 
+const SAFE_INLINE_PREVIEW_MIMES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+]);
+
+function resolveDownloadHeaders(
+  mimeType: string,
+  requestedInline: boolean
+): { contentType: string; dispositionType: 'inline' | 'attachment' } {
+  const normalized = (mimeType || 'application/octet-stream')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  const safeToInline = SAFE_INLINE_PREVIEW_MIMES.has(normalized);
+  if (requestedInline && safeToInline) {
+    return { contentType: normalized, dispositionType: 'inline' };
+  }
+  const activeScriptMime =
+    normalized.includes('html') ||
+    normalized.includes('svg') ||
+    normalized.includes('javascript') ||
+    normalized.includes('ecmascript') ||
+    normalized.includes('xml');
+  return {
+    contentType: activeScriptMime
+      ? 'application/octet-stream'
+      : normalized || 'application/octet-stream',
+    dispositionType: 'attachment',
+  };
+}
+
 function handleDriveUploadMiddleware(
   req: Request,
   res: Response,
@@ -200,7 +234,17 @@ export function createLegalDossierRouter(): Router {
       return;
     }
 
-    if (req.auth && req.auth.role !== 'ADMIN') {
+    if (!req.auth) {
+      const qs = new URLSearchParams({
+        drive_oauth: 'error',
+        reason:
+          'Session administrateur requise pour finaliser la connexion Google Drive.',
+      });
+      res.redirect(302, `/?${qs.toString()}`);
+      return;
+    }
+
+    if (req.auth.role !== 'ADMIN') {
       res.status(403).json({ error: 'Accès refusé.' });
       return;
     }
@@ -209,9 +253,9 @@ export function createLegalDossierRouter(): Router {
       await completeGoogleDriveOAuthCallback({
         code,
         state,
-        currentAdminId: req.auth?.role === 'ADMIN' ? req.auth.admin.id : undefined,
-        actorLabelFallback:
-          req.auth?.role === 'ADMIN' ? req.auth.admin.email : 'admin',
+        currentAdminId: req.auth.admin.id,
+        currentSessionId: req.auth.sessionId,
+        actorLabelFallback: req.auth.admin.email,
         ipAddress: getClientIp(req),
       });
       res.redirect(302, '/?drive_oauth=connected');
@@ -305,7 +349,17 @@ export function createLegalDossierRouter(): Router {
   });
 
   router.get('/admin/legal-dossier/documents', requireAdmin, (req, res) => {
-    const companyIdParam = Number(req.query.companyId || 0);
+    let companyIdParam: number | undefined;
+    if (req.query.companyId !== undefined && req.query.companyId !== '') {
+      const parsedCompanyId = parseId(
+        typeof req.query.companyId === 'string' ? req.query.companyId : ''
+      );
+      if (!parsedCompanyId) {
+        res.status(400).json({ error: 'Identifiant entreprise invalide.' });
+        return;
+      }
+      companyIdParam = parsedCompanyId;
+    }
     try {
       const data = listUnmatchedAndAllLegalDocuments({
         matchStatus:
@@ -316,10 +370,7 @@ export function createLegalDossierRouter(): Router {
           typeof req.query.category === 'string'
             ? req.query.category
             : undefined,
-        companyId:
-          Number.isFinite(companyIdParam) && companyIdParam > 0
-            ? companyIdParam
-            : undefined,
+        companyId: companyIdParam,
         search:
           typeof req.query.search === 'string' ? req.query.search : undefined,
       });
@@ -383,20 +434,35 @@ export function createLegalDossierRouter(): Router {
         res.status(400).json({ error: 'Identifiant document invalide.' });
         return;
       }
+      let requiredCompanyId: number | undefined;
+      if (req.query.companyId !== undefined && req.query.companyId !== '') {
+        const parsedCompanyId = parseId(
+          typeof req.query.companyId === 'string' ? req.query.companyId : ''
+        );
+        if (!parsedCompanyId) {
+          res.status(400).json({ error: 'Identifiant entreprise invalide.' });
+          return;
+        }
+        requiredCompanyId = parsedCompanyId;
+      }
       const actor = getAdminActor(req);
       try {
         const fileData = await downloadLegalDocumentFromDrive({
           documentId: id,
+          requiredCompanyId,
           actorId: actor.id,
           actorLabel: actor.label,
           ipAddress: getClientIp(req),
         });
         const inline = req.query.inline === '1' || req.query.inline === 'true';
-        const dispositionType = inline ? 'inline' : 'attachment';
+        const { contentType, dispositionType } = resolveDownloadHeaders(
+          fileData.mimeType,
+          inline
+        );
         const safeAscii = fileData.filename.replace(/["\\\r\n]/g, '_');
         const encoded = encodeURIComponent(fileData.filename);
 
-        res.setHeader('Content-Type', fileData.mimeType);
+        res.setHeader('Content-Type', contentType);
         res.setHeader(
           'Content-Disposition',
           `${dispositionType}; filename="${safeAscii}"; filename*=UTF-8''${encoded}`

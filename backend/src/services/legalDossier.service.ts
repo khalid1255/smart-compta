@@ -768,7 +768,11 @@ function mapLegalDocRow(row: any): LegalDocumentDto {
     mimeType: row.mime_type,
     fileSize: row.file_size ?? null,
     driveModifiedTime: row.drive_modified_time ?? null,
-    driveWebViewLink: row.drive_web_view_link ?? null,
+    driveWebViewLink:
+      typeof row.drive_web_view_link === 'string' &&
+      /^https:\/\//i.test(row.drive_web_view_link.trim())
+        ? row.drive_web_view_link.trim()
+        : null,
     matchStatus: row.match_status,
     matchConfidence: row.match_confidence,
     matchedCompanyRaw: row.matched_company_raw ?? null,
@@ -1241,6 +1245,7 @@ export function getCompanyLegalDossier(params: {
   const where: string[] = [
     'ld.company_id = ?',
     'ld.is_deleted_on_drive = 0',
+    "ld.match_status IN ('MATCHED', 'MANUAL')",
   ];
   const sqlParams: Array<string | number> = [params.companyId];
 
@@ -1676,6 +1681,7 @@ export async function uploadCompanyLegalDocumentToDrive(params: {
 
 export async function downloadLegalDocumentFromDrive(params: {
   documentId: number;
+  requiredCompanyId?: number;
   actorId: number | null;
   actorLabel: string;
   ipAddress: string | null;
@@ -1704,6 +1710,16 @@ export async function downloadLegalDocumentFromDrive(params: {
 
   if (!row || row.is_deleted_on_drive === 1) {
     throw new LegalDriveError('Document juridique introuvable.', 404);
+  }
+
+  if (
+    params.requiredCompanyId !== undefined &&
+    row.company_id !== params.requiredCompanyId
+  ) {
+    throw new LegalDriveError(
+      'Accès refusé à ce document juridique pour cette entreprise.',
+      403
+    );
   }
 
   const accessToken = await getValidDriveAccessToken();

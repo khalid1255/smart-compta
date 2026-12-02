@@ -474,6 +474,7 @@ export async function completeGoogleDriveOAuthCallback(params: {
   code: string;
   state: string;
   currentAdminId?: number | null;
+  currentSessionId?: number;
   actorLabelFallback?: string;
   ipAddress: string | null;
 }): Promise<{ googleEmail: string | null; googleDisplayName: string | null }> {
@@ -482,6 +483,13 @@ export async function completeGoogleDriveOAuthCallback(params: {
     throw new LegalDriveError(
       'Identifiants OAuth Google manquants côté serveur.',
       503
+    );
+  }
+
+  if (params.currentSessionId === undefined) {
+    throw new LegalDriveError(
+      'Session administrateur requise pour ce retour OAuth.',
+      403
     );
   }
 
@@ -517,6 +525,13 @@ export async function completeGoogleDriveOAuthCallback(params: {
       throw new LegalDriveError(
         'La demande de connexion Google Drive a expiré. Veuillez réessayer.',
         400
+      );
+    }
+
+    if (row.session_id !== null && params.currentSessionId !== row.session_id) {
+      throw new LegalDriveError(
+        'Session administrateur incohérente pour ce retour OAuth.',
+        403
       );
     }
 

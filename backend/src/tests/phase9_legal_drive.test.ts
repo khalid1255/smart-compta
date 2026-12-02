@@ -99,6 +99,7 @@ function toBlob(buf: Buffer, type: string): Blob {
 describe('SMART COMPTA — Phase 9: Dossier juridique connecté à Google Drive (Admin-only)', () => {
   let adminCookie = '';
   let clientCookie = '';
+  let client2Cookie = '';
   let company1Id = 0;
   let company2Id = 0;
   let company3Id = 0;
@@ -397,7 +398,7 @@ describe('SMART COMPTA — Phase 9: Dossier juridique connecté à Google Drive 
     );
     assert.equal(aliasRes.status, 201);
 
-    // Log in as client 1 for RBAC tests
+    // Log in as client 1 & client 2 for multi-tenant isolation tests
     const loginClient = await apiCall('/api/auth/client/login', {
       method: 'POST',
       body: {
@@ -407,6 +408,16 @@ describe('SMART COMPTA — Phase 9: Dossier juridique connecté à Google Drive 
     });
     assert.equal(loginClient.status, 200);
     clientCookie = loginClient.cookie;
+
+    const loginClient2 = await apiCall('/api/auth/client/login', {
+      method: 'POST',
+      body: {
+        ifNumber: '90002222',
+        accessCode: c2.data.generatedAccessCode,
+      },
+    });
+    assert.equal(loginClient2.status, 200);
+    client2Cookie = loginClient2.cookie;
   });
 
   after(async () => {
@@ -846,5 +857,358 @@ describe('SMART COMPTA — Phase 9: Dossier juridique connecté à Google Drive 
       if (prevRedirectUri === undefined) delete process.env.GOOGLE_OAUTH_REDIRECT_URI;
       else process.env.GOOGLE_OAUTH_REDIRECT_URI = prevRedirectUri;
     }
+  });
+
+  it('7. Audit sécurité multi-tenant : isolation stricte inter-entreprises, liaison de session OAuth, documents non attribués/ambigus & anti-XSS inline', async () => {
+    // A. OAuth callback session binding: unauthenticated, client, and other-admin sessions MUST NOT hijack OAuth state
+    const oauthStart = await apiCall('/api/admin/google-drive/oauth/start', {
+      method: 'POST',
+      cookie: adminCookie,
+    });
+    assert.equal(oauthStart.status, 200);
+    const oauthState = new URL(oauthStart.data.authorizationUrl).searchParams.get('state')!;
+    assert.ok(oauthState);
+
+    // Unauthenticated OAuth callback is rejected without consuming state
+    const unauthOauthCb = await apiCall(
+      `/api/admin/google-drive/oauth/callback?code=MOCK_AUTH_CODE_2026&state=${encodeURIComponent(oauthState)}`
+    );
+    assert.equal(unauthOauthCb.status, 302);
+    assert.ok(unauthOauthCb.headers.get('location')?.includes('drive_oauth=error'));
+
+    // Client user OAuth callback is rejected with 403 without consuming state
+    const clientOauthCb = await apiCall(
+      `/api/admin/google-drive/oauth/callback?code=MOCK_AUTH_CODE_2026&state=${encodeURIComponent(oauthState)}`,
+      { cookie: clientCookie }
+    );
+    assert.equal(clientOauthCb.status, 403);
+
+    // Another admin session cannot hijack the first admin session's OAuth state
+    const admin2Login = await apiCall('/api/auth/admin/login', {
+      method: 'POST',
+      body: {
+        email: 'admin@smartcompta.ma',
+        password: 'AdminPassword2026!',
+      },
+    });
+    assert.equal(admin2Login.status, 200);
+    const otherSessionCb = await apiCall(
+      `/api/admin/google-drive/oauth/callback?code=MOCK_AUTH_CODE_2026&state=${encodeURIComponent(oauthState)}`,
+      { cookie: admin2Login.cookie }
+    );
+    assert.equal(otherSessionCb.status, 302);
+    assert.ok(otherSessionCb.headers.get('location')?.includes('drive_oauth=error'));
+
+    const statusStillDisconnected = await apiCall('/api/admin/google-drive/status', {
+      cookie: adminCookie,
+    });
+    assert.equal(statusStillDisconnected.data.connected, false);
+
+    // Original initiating admin session completes OAuth cleanly
+    const validOauthCb = await apiCall(
+      `/api/admin/google-drive/oauth/callback?code=MOCK_AUTH_CODE_2026&state=${encodeURIComponent(oauthState)}`,
+      { cookie: adminCookie }
+    );
+    assert.equal(validOauthCb.status, 302);
+    assert.equal(validOauthCb.headers.get('location'), '/?drive_oauth=connected');
+
+    // B. Seed additional Drive files: a fresh AMBIGUOUS doc, a dangerous text/html file, and a javascript: webViewLink
+    driveStore[ROOT_FOLDER_ID] = [
+      ...driveStore[ROOT_FOLDER_ID],
+      {
+        id: 'file_ambiguous_horizon_2',
+        name: 'HORIZON - Statuts 2026.pdf',
+        mimeType: 'application/pdf',
+        size: 12000,
+        md5Checksum: 'amb2',
+        modifiedTime: '2026-11-20T10:00:00Z',
+        parents: [ROOT_FOLDER_ID],
+        webViewLink: 'javascript:alert(1)',
+      },
+      {
+        id: 'file_c1_xss_html',
+        name: 'ATLAS IMPORT - piece.html',
+        mimeType: 'text/html',
+        size: 48,
+        md5Checksum: 'xss1',
+        modifiedTime: '2026-11-20T10:05:00Z',
+        parents: [ROOT_FOLDER_ID],
+        webViewLink: null,
+      },
+    ];
+    driveContents['file_c1_xss_html'] = Buffer.from('<script>alert(1)</script>', 'utf8');
+
+    const resync = await apiCall('/api/admin/legal-dossier/sync', {
+      method: 'POST',
+      cookie: adminCookie,
+    });
+    assert.equal(resync.status, 200);
+
+    // Fetch documents as Admin and verify ownership buckets
+    const allDocsRes = await apiCall('/api/admin/legal-dossier/documents', {
+      cookie: adminCookie,
+    });
+    assert.equal(allDocsRes.status, 200);
+
+    const docC1 = allDocsRes.data.items.find((d: any) => d.companyId === company1Id);
+    const docC2 = allDocsRes.data.items.find((d: any) => d.companyId === company2Id);
+    const docUnmatched = allDocsRes.data.items.find((d: any) => d.matchStatus === 'UNMATCHED');
+    const docAmbiguous = allDocsRes.data.items.find((d: any) => d.matchStatus === 'AMBIGUOUS');
+    const docHtmlXss = allDocsRes.data.items.find((d: any) => d.driveFileId === 'file_c1_xss_html');
+
+    assert.ok(docC1 && docC2 && docUnmatched && docAmbiguous && docHtmlXss);
+    // Unsafe javascript: webViewLink is sanitized to null while https:// link is preserved
+    assert.equal(docAmbiguous.driveWebViewLink, null);
+    const docC2Rc = allDocsRes.data.items.find((d: any) => d.driveFileId === 'file_flat_c2_rc');
+    assert.equal(
+      docC2Rc.driveWebViewLink,
+      'https://drive.google.com/file/d/file_flat_c2_rc/view'
+    );
+
+    // Verify per-company Admin dossiers never include other company's docs, UNMATCHED, or AMBIGUOUS docs
+    const dossierC1 = await apiCall(`/api/admin/companies/${company1Id}/legal-dossier`, {
+      cookie: adminCookie,
+    });
+    assert.equal(dossierC1.status, 200);
+    assert.ok(dossierC1.data.documents.every((d: any) => d.companyId === company1Id));
+    assert.equal(
+      dossierC1.data.documents.some(
+        (d: any) => d.id === docC2.id || d.id === docUnmatched.id || d.id === docAmbiguous.id
+      ),
+      false
+    );
+
+    const dossierC2 = await apiCall(`/api/admin/companies/${company2Id}/legal-dossier`, {
+      cookie: adminCookie,
+    });
+    assert.equal(dossierC2.status, 200);
+    assert.ok(dossierC2.data.documents.every((d: any) => d.companyId === company2Id));
+    assert.equal(
+      dossierC2.data.documents.some(
+        (d: any) => d.id === docC1.id || d.id === docUnmatched.id || d.id === docAmbiguous.id
+      ),
+      false
+    );
+
+    // Verify HTML/SVG Drive files cannot be rendered inline with active Content-Type
+    const xssDl = await apiCall(
+      `/api/admin/legal-dossier/documents/${docHtmlXss.id}/download?inline=1`,
+      { cookie: adminCookie }
+    );
+    assert.equal(xssDl.status, 200);
+    assert.equal(xssDl.headers.get('content-type'), 'application/octet-stream');
+    assert.ok(xssDl.headers.get('content-disposition')?.startsWith('attachment;'));
+    assert.equal(xssDl.headers.get('x-content-type-options'), 'nosniff');
+
+    // Verify companyId ownership guard & strict integer validation on admin download/list endpoints
+    const badListQuery = await apiCall('/api/admin/legal-dossier/documents?companyId=1.5', {
+      cookie: adminCookie,
+    });
+    assert.equal(badListQuery.status, 400);
+
+    const mismatchDownload = await apiCall(
+      `/api/admin/legal-dossier/documents/${docC2.id}/download?companyId=${company1Id}`,
+      { cookie: adminCookie }
+    );
+    assert.equal(mismatchDownload.status, 403);
+
+    const unassignedScopedDownload = await apiCall(
+      `/api/admin/legal-dossier/documents/${docUnmatched.id}/download?companyId=${company1Id}`,
+      { cookie: adminCookie }
+    );
+    assert.equal(unassignedScopedDownload.status, 403);
+
+    // C. Neither Company A nor Company B can access ANY Drive / legal-dossier endpoint (own, cross-company, unassigned, ambiguous)
+    const uploadDummyForm = () => {
+      const f = new FormData();
+      f.append('title', 'Tentative Intrusion');
+      f.append('legalCategory', 'Statuts et modifications');
+      f.append('file', toBlob(makePdfBuffer('INTRUSION'), 'application/pdf'), 'intrusion.pdf');
+      return f;
+    };
+
+    for (const [label, cookie] of [
+      ['Company A', clientCookie],
+      ['Company B', client2Cookie],
+    ] as const) {
+      const blockedRequests: Array<{
+        url: string;
+        method?: string;
+        body?: unknown;
+        formData?: FormData;
+      }> = [
+        { url: '/api/admin/google-drive/status' },
+        { url: '/api/admin/google-drive/oauth/start', method: 'POST' },
+        { url: '/api/admin/google-drive/config', method: 'POST', body: { rootFolderId: ROOT_FOLDER_ID } },
+        { url: '/api/admin/legal-dossier/sync', method: 'POST' },
+        { url: '/api/admin/google-drive/disconnect', method: 'POST' },
+        { url: '/api/admin/legal-dossier/documents' },
+        { url: `/api/admin/legal-dossier/documents?companyId=${company1Id}` },
+        { url: `/api/admin/legal-dossier/documents?companyId=${company2Id}` },
+        { url: `/api/admin/companies/${company1Id}/legal-dossier` },
+        { url: `/api/admin/companies/${company2Id}/legal-dossier` },
+        { url: `/api/admin/legal-dossier/documents/${docC1.id}/download?inline=1` },
+        { url: `/api/admin/legal-dossier/documents/${docC2.id}/download?inline=1` },
+        { url: `/api/admin/legal-dossier/documents/${docUnmatched.id}/download?inline=1` },
+        { url: `/api/admin/legal-dossier/documents/${docAmbiguous.id}/download?inline=1` },
+        {
+          url: `/api/admin/legal-dossier/documents/${docUnmatched.id}`,
+          method: 'PATCH',
+          body: { companyId: company1Id },
+        },
+        {
+          url: `/api/admin/legal-dossier/documents/${docC2.id}`,
+          method: 'PATCH',
+          body: { companyId: company1Id },
+        },
+        {
+          url: `/api/admin/companies/${company1Id}/legal-dossier/upload`,
+          method: 'POST',
+          formData: uploadDummyForm(),
+        },
+        {
+          url: `/api/admin/companies/${company2Id}/legal-dossier/upload`,
+          method: 'POST',
+          formData: uploadDummyForm(),
+        },
+        {
+          url: `/api/admin/companies/${company2Id}/legal-dossier/aliases`,
+          method: 'POST',
+          body: { aliasText: 'INTRUSION_ALIAS' },
+        },
+        {
+          url: `/api/admin/companies/${company2Id}/legal-dossier/aliases/1`,
+          method: 'DELETE',
+        },
+      ];
+
+      for (const reqSpec of blockedRequests) {
+        const resp = await apiCall(reqSpec.url, {
+          method: reqSpec.method,
+          body: reqSpec.body,
+          formData: reqSpec.formData,
+          cookie,
+        });
+        assert.equal(
+          resp.status,
+          403,
+          `${label} devait recevoir 403 sur ${reqSpec.method || 'GET'} ${reqSpec.url} (reçu ${resp.status})`
+        );
+      }
+
+      // Unauthenticated check on representative protected endpoints returns 401
+      const unauthDocDl = await apiCall(
+        `/api/admin/legal-dossier/documents/${docC1.id}/download`
+      );
+      assert.equal(unauthDocDl.status, 401);
+      const unauthDossier = await apiCall(
+        `/api/admin/companies/${company1Id}/legal-dossier`
+      );
+      assert.equal(unauthDossier.status, 401);
+    }
+
+    // D. Cross-company isolation on Client Portal GED (/api/client/*)
+    const gedFormA = new FormData();
+    gedFormA.append('companyId', String(company1Id));
+    gedFormA.append('title', 'Facture confidentielle A');
+    gedFormA.append('category', 'Factures');
+    gedFormA.append('file', toBlob(makePdfBuffer('CONFIDENTIAL_A'), 'application/pdf'), 'a.pdf');
+    const upGedA = await apiCall('/api/admin/documents', {
+      method: 'POST',
+      cookie: adminCookie,
+      formData: gedFormA,
+    });
+    assert.equal(upGedA.status, 201);
+    const localDocAId = upGedA.data.document.id;
+
+    const folderBRes = await apiCall('/api/admin/ged/folders', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { companyId: company2Id, name: 'Dossier Confidentiel B' },
+    });
+    assert.equal(folderBRes.status, 201);
+    const folderBId = folderBRes.data.folder.id;
+
+    const gedFormB = new FormData();
+    gedFormB.append('companyId', String(company2Id));
+    gedFormB.append('folderId', String(folderBId));
+    gedFormB.append('title', 'Bilan confidentiel B');
+    gedFormB.append('category', 'Bilans & états financiers');
+    gedFormB.append('file', toBlob(makePdfBuffer('CONFIDENTIAL_B'), 'application/pdf'), 'b.pdf');
+    const upGedB = await apiCall('/api/admin/documents', {
+      method: 'POST',
+      cookie: adminCookie,
+      formData: gedFormB,
+    });
+    assert.equal(upGedB.status, 201);
+    const localDocBId = upGedB.data.document.id;
+
+    // Company A can access its own GED document, NEVER Company B's GED document or folder
+    assert.equal(
+      (await apiCall(`/api/client/documents/${localDocAId}`, { cookie: clientCookie })).status,
+      200
+    );
+    for (const crossRes of [
+      await apiCall(`/api/client/documents/${localDocBId}`, { cookie: clientCookie }),
+      await apiCall(`/api/client/documents/${localDocBId}/download?inline=1`, { cookie: clientCookie }),
+      await apiCall(`/api/client/documents/${localDocBId}/history`, { cookie: clientCookie }),
+      await apiCall(`/api/client/documents/${localDocBId}`, { method: 'DELETE', cookie: clientCookie }),
+    ]) {
+      assert.ok(crossRes.status === 403 || crossRes.status === 404);
+    }
+
+    const aQueryFolderB = await apiCall(`/api/client/documents?folderId=${folderBId}`, {
+      cookie: clientCookie,
+    });
+    assert.equal(aQueryFolderB.status, 200);
+    assert.equal(
+      aQueryFolderB.data.items.some((d: any) => d.companyId === company2Id || d.id === localDocBId),
+      false
+    );
+
+    // Company A cannot submit documents into Company B's folder
+    const crossSubmit = new FormData();
+    crossSubmit.append('title', 'Tentative dépôt dossier B');
+    crossSubmit.append('category', 'Factures');
+    crossSubmit.append('folderId', String(folderBId));
+    crossSubmit.append('files', toBlob(makePdfBuffer('CROSS_SUBMIT'), 'application/pdf'), 'cross.pdf');
+    const crossSubmitRes = await apiCall('/api/client/documents/submit', {
+      method: 'POST',
+      cookie: clientCookie,
+      formData: crossSubmit,
+    });
+    assert.ok(crossSubmitRes.status === 403 || crossSubmitRes.status === 404);
+
+    // Company B can access its own GED document, NEVER Company A's GED document
+    assert.equal(
+      (await apiCall(`/api/client/documents/${localDocBId}`, { cookie: client2Cookie })).status,
+      200
+    );
+    for (const crossResB of [
+      await apiCall(`/api/client/documents/${localDocAId}`, { cookie: client2Cookie }),
+      await apiCall(`/api/client/documents/${localDocAId}/download`, { cookie: client2Cookie }),
+      await apiCall(`/api/client/documents/${localDocAId}/history`, { cookie: client2Cookie }),
+      await apiCall(`/api/client/documents/${localDocAId}`, { method: 'DELETE', cookie: client2Cookie }),
+    ]) {
+      assert.ok(crossResB.status === 403 || crossResB.status === 404);
+    }
+
+    // E. Cabinet Admin retains full authorized access to Company A, Company B, unassigned & ambiguous Drive documents
+    assert.equal(
+      (await apiCall(`/api/admin/legal-dossier/documents/${docC1.id}/download`, { cookie: adminCookie })).status,
+      200
+    );
+    assert.equal(
+      (await apiCall(`/api/admin/legal-dossier/documents/${docC2.id}/download`, { cookie: adminCookie })).status,
+      200
+    );
+    assert.equal(
+      (await apiCall(`/api/admin/legal-dossier/documents/${docUnmatched.id}/download`, { cookie: adminCookie })).status,
+      200
+    );
+    assert.equal(
+      (await apiCall(`/api/admin/legal-dossier/documents/${docAmbiguous.id}/download`, { cookie: adminCookie })).status,
+      200
+    );
   });
 });

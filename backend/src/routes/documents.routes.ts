@@ -293,6 +293,14 @@ function handleMultiUploadMiddleware(
   });
 }
 
+const SAFE_GED_INLINE_MIMES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+]);
+
 function streamFileResponse(
   res: Response,
   fileInfo: {
@@ -304,13 +312,27 @@ function streamFileResponse(
   inline: boolean
 ): void {
   const encodedName = encodeURIComponent(fileInfo.originalFilename);
-  const disposition = inline ? 'inline' : 'attachment';
-  res.setHeader('Content-Type', fileInfo.mimeType);
+  const normalizedMime = (fileInfo.mimeType || 'application/octet-stream')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  const safeInline = inline && SAFE_GED_INLINE_MIMES.has(normalizedMime);
+  const disposition = safeInline ? 'inline' : 'attachment';
+  const activeScriptMime =
+    normalizedMime.includes('html') ||
+    normalizedMime.includes('svg') ||
+    normalizedMime.includes('javascript') ||
+    normalizedMime.includes('xml');
+  res.setHeader(
+    'Content-Type',
+    activeScriptMime ? 'application/octet-stream' : fileInfo.mimeType
+  );
   res.setHeader('Content-Length', String(fileInfo.fileSize));
   res.setHeader(
     'Content-Disposition',
     `${disposition}; filename="${fileInfo.originalFilename.replace(/"/g, '')}"; filename*=UTF-8''${encodedName}`
   );
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, no-store');
   res.sendFile(fileInfo.filePath);
 }
