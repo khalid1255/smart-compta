@@ -10,15 +10,34 @@ interface DocumentPreviewModalProps {
   onClose: () => void;
 }
 
+const SAFE_PDF_MIME = 'application/pdf';
+const SAFE_PREVIEW_IMAGE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+]);
+
+function normalizeMime(raw: string | null | undefined): string {
+  return (raw || '').split(';')[0].trim().toLowerCase();
+}
+
+function isAllowedPreviewMime(mime: string): boolean {
+  return mime === SAFE_PDF_MIME || SAFE_PREVIEW_IMAGE_MIMES.has(mime);
+}
+
 export function DocumentPreviewModal({
   open,
   title,
   filename,
-  mimeType,
+  mimeType: _mimeType,
   downloadUrl,
   onClose,
 }: DocumentPreviewModalProps) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [resolvedMimeType, setResolvedMimeType] = useState<string>(
+    'application/octet-stream'
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -26,6 +45,7 @@ export function DocumentPreviewModal({
   useEffect(() => {
     if (!open || !downloadUrl) {
       setBlobUrl(null);
+      setResolvedMimeType('application/octet-stream');
       return;
     }
 
@@ -33,15 +53,51 @@ export function DocumentPreviewModal({
     let createdUrl: string | null = null;
     setLoading(true);
     setError(null);
+    setBlobUrl(null);
+    setResolvedMimeType('application/octet-stream');
 
-    fetch(`${downloadUrl}?inline=1`, { credentials: 'include' })
+    let previewUrl: URL;
+    try {
+      previewUrl = new URL(downloadUrl, window.location.origin);
+      if (previewUrl.origin !== window.location.origin) {
+        throw new Error("Origine de téléchargement non autorisée pour l'aperçu.");
+      }
+      previewUrl.searchParams.set('inline', '1');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "URL d'aperçu du document invalide."
+      );
+      setLoading(false);
+      return;
+    }
+
+    fetch(previewUrl.toString(), { credentials: 'include' })
       .then(async (res) => {
         if (!res.ok) {
           throw new Error("Impossible de charger l'aperçu du document.");
         }
+        const headerMime = normalizeMime(res.headers.get('content-type'));
+        const disposition = (res.headers.get('content-disposition') || '')
+          .trim()
+          .toLowerCase();
+        const isAttachment = disposition.startsWith('attachment');
+
+        if (isAttachment || !headerMime || !isAllowedPreviewMime(headerMime)) {
+          if (!revoked) {
+            setResolvedMimeType('application/octet-stream');
+            setBlobUrl(null);
+          }
+          return;
+        }
+
         const blob = await res.blob();
         if (revoked) return;
-        createdUrl = URL.createObjectURL(blob);
+
+        const safeBlob = new Blob([blob], { type: headerMime });
+        createdUrl = URL.createObjectURL(safeBlob);
+        setResolvedMimeType(headerMime);
         setBlobUrl(createdUrl);
       })
       .catch((err) => {
@@ -95,7 +151,7 @@ export function DocumentPreviewModal({
             <p className="text-xs text-slate-500 truncate">{filename}</p>
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap">
-            {blobUrl && mimeType === 'application/pdf' && (
+            {blobUrl && resolvedMimeType === SAFE_PDF_MIME && (
               <>
                 <a
                   href={blobUrl}
@@ -142,14 +198,14 @@ export function DocumentPreviewModal({
             </p>
           ) : error ? (
             <p className="text-xs text-red-700">{error}</p>
-          ) : mimeType === 'application/pdf' && blobUrl ? (
+          ) : resolvedMimeType === SAFE_PDF_MIME && blobUrl ? (
             <iframe
               ref={iframeRef}
               src={blobUrl}
               title={title}
               className="w-full h-full bg-white rounded border border-slate-200"
             />
-          ) : mimeType.startsWith('image/') && blobUrl ? (
+          ) : SAFE_PREVIEW_IMAGE_MIMES.has(resolvedMimeType) && blobUrl ? (
             <img
               src={blobUrl}
               alt={title}

@@ -1211,4 +1211,404 @@ describe('SMART COMPTA — Phase 9: Dossier juridique connecté à Google Drive 
       200
     );
   });
+
+  it('8. Espace Client "Dossier juridique" (Google Drive) & liaison OAuth session_id non-nullable', async () => {
+    // A. OAuth state row with session_id = NULL MUST be rejected even for an authenticated Admin
+    const nullSessionRawState = 'null-session-state-token-test';
+    const nullSessionStateHash = crypto
+      .createHash('sha256')
+      .update(nullSessionRawState)
+      .digest('hex');
+    const futureExpiry = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    getDb()
+      .prepare(
+        `INSERT INTO google_oauth_states (state_hash, admin_id, session_id, redirect_uri, expires_at)
+         VALUES (?, ?, NULL, ?, ?)`
+      )
+      .run(
+        nullSessionStateHash,
+        1,
+        'http://127.0.0.1/api/admin/google-drive/oauth/callback',
+        futureExpiry
+      );
+
+    try {
+      const nullSessionCb = await apiCall(
+        `/api/admin/google-drive/oauth/callback?code=MOCK_AUTH_CODE_2026&state=${encodeURIComponent(nullSessionRawState)}`,
+        { cookie: adminCookie }
+      );
+      assert.equal(nullSessionCb.status, 302);
+      assert.ok(nullSessionCb.headers.get('location')?.includes('drive_oauth=error'));
+
+      const stateAfter = getDb()
+        .prepare('SELECT used_at FROM google_oauth_states WHERE state_hash = ?')
+        .get(nullSessionStateHash) as { used_at: string | null } | undefined;
+      assert.equal(stateAfter?.used_at, null);
+    } finally {
+      getDb()
+        .prepare('DELETE FROM google_oauth_states WHERE state_hash = ?')
+        .run(nullSessionStateHash);
+    }
+
+    // Fetch existing legal documents as Admin to identify IDs for Company A, Company B, UNMATCHED & AMBIGUOUS
+    const adminDocs = await apiCall('/api/admin/legal-dossier/documents', {
+      cookie: adminCookie,
+    });
+    assert.equal(adminDocs.status, 200);
+
+    const docAStatuts = adminDocs.data.items.find(
+      (d: any) => d.companyId === company1Id && d.driveFileId === 'file_sub_c1_statuts'
+    );
+    const docAManualBail = adminDocs.data.items.find(
+      (d: any) => d.companyId === company1Id && d.matchStatus === 'MANUAL'
+    );
+    const docAGdoc = adminDocs.data.items.find(
+      (d: any) => d.companyId === company1Id && d.driveFileId === 'file_sub_c1_gdoc'
+    );
+    const docAXssHtml = adminDocs.data.items.find(
+      (d: any) => d.companyId === company1Id && d.driveFileId === 'file_c1_xss_html'
+    );
+    const docBRc = adminDocs.data.items.find(
+      (d: any) => d.companyId === company2Id && d.driveFileId === 'file_flat_c2_rc'
+    );
+    const docUnmatched = adminDocs.data.items.find(
+      (d: any) => d.matchStatus === 'UNMATCHED'
+    );
+    const docAmbiguous = adminDocs.data.items.find(
+      (d: any) => d.matchStatus === 'AMBIGUOUS'
+    );
+
+    assert.ok(
+      docAStatuts &&
+        docAManualBail &&
+        docAGdoc &&
+        docAXssHtml &&
+        docBRc &&
+        docUnmatched &&
+        docAmbiguous
+    );
+
+    // B. Authentication & Role enforcement on CLIENT legal-dossier endpoints
+    assert.equal((await apiCall('/api/client/legal-dossier')).status, 401);
+    assert.equal(
+      (await apiCall(`/api/client/legal-dossier/documents/${docAStatuts.id}/download`)).status,
+      401
+    );
+    assert.equal(
+      (await apiCall('/api/client/legal-dossier', { cookie: adminCookie })).status,
+      403
+    );
+    assert.equal(
+      (
+        await apiCall(`/api/client/legal-dossier/documents/${docAStatuts.id}/download`, {
+          cookie: adminCookie,
+        })
+      ).status,
+      403
+    );
+
+    // C. Company A sees ONLY its own MATCHED & MANUAL Drive legal documents
+    const listA = await apiCall('/api/client/legal-dossier', {
+      cookie: clientCookie,
+    });
+    assert.equal(listA.status, 200);
+    assert.ok(listA.data.documents.length >= 4);
+    assert.ok(listA.data.documents.every((d: any) => d.companyId === company1Id));
+    assert.ok(listA.data.documents.some((d: any) => d.id === docAStatuts.id));
+    assert.ok(listA.data.documents.some((d: any) => d.id === docAManualBail.id));
+    assert.equal(
+      listA.data.documents.some(
+        (d: any) =>
+          d.companyId !== company1Id ||
+          d.id === docBRc.id ||
+          d.id === docUnmatched.id ||
+          d.id === docAmbiguous.id
+      ),
+      false
+    );
+
+    // Sensitive admin/Drive fields are NEVER exposed in CLIENT DTO
+    for (const d of listA.data.documents) {
+      assert.equal('adminNotes' in d, false);
+      assert.equal('driveFileId' in d, false);
+      assert.equal('driveWebViewLink' in d, false);
+      assert.equal('candidateCompanyIds' in d, false);
+      assert.equal('matchedCompanyRaw' in d, false);
+    }
+
+    // Spoofing ?companyId=company2Id on CLIENT endpoint is ignored (session companyId wins)
+    const spoofedListA = await apiCall(
+      `/api/client/legal-dossier?companyId=${company2Id}`,
+      { cookie: clientCookie }
+    );
+    assert.equal(spoofedListA.status, 200);
+    assert.ok(spoofedListA.data.documents.every((d: any) => d.companyId === company1Id));
+    assert.equal(
+      spoofedListA.data.documents.some((d: any) => d.id === docBRc.id),
+      false
+    );
+
+    // Search & category filtering work cleanly without searching internal admin_notes
+    const filteredA = await apiCall(
+      `/api/client/legal-dossier?category=${encodeURIComponent('Contrats et baux')}&search=Bail`,
+      { cookie: clientCookie }
+    );
+    assert.equal(filteredA.status, 200);
+    assert.equal(filteredA.data.documents.length, 1);
+    assert.equal(filteredA.data.documents[0].id, docAManualBail.id);
+
+    const adminNoteSearchA = await apiCall(
+      `/api/client/legal-dossier?search=${encodeURIComponent('Signé chez notaire')}`,
+      { cookie: clientCookie }
+    );
+    assert.equal(adminNoteSearchA.status, 200);
+    assert.equal(adminNoteSearchA.data.documents.length, 0);
+
+    // Company A can preview & download its own MATCHED, MANUAL, and Google Doc (exported PDF) files
+    const dlAMatched = await apiCall(
+      `/api/client/legal-dossier/documents/${docAStatuts.id}/download?inline=1`,
+      { cookie: clientCookie }
+    );
+    assert.equal(dlAMatched.status, 200);
+    assert.equal(dlAMatched.headers.get('content-type'), 'application/pdf');
+    assert.ok(dlAMatched.headers.get('content-disposition')?.startsWith('inline;'));
+    assert.equal(dlAMatched.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(dlAMatched.headers.get('cache-control'), 'private, no-store');
+    assert.ok(dlAMatched.buffer.toString('utf8').includes('STATUTS_ATLAS_IMPORT'));
+
+    const dlAManual = await apiCall(
+      `/api/client/legal-dossier/documents/${docAManualBail.id}/download`,
+      { cookie: clientCookie }
+    );
+    assert.equal(dlAManual.status, 200);
+    assert.ok(dlAManual.headers.get('content-disposition')?.startsWith('attachment;'));
+    assert.ok(dlAManual.buffer.toString('utf8').includes('BAIL_2026_ATLAS'));
+
+    const dlAGdoc = await apiCall(
+      `/api/client/legal-dossier/documents/${docAGdoc.id}/download?inline=1`,
+      { cookie: clientCookie }
+    );
+    assert.equal(dlAGdoc.status, 200);
+    assert.equal(dlAGdoc.headers.get('content-type'), 'application/pdf');
+    assert.ok(dlAGdoc.buffer.toString('utf8').includes('EXPORTED_GOOGLE_DOC_PDF'));
+
+    // HTML files cannot be rendered inline even when requested with ?inline=1
+    const dlAXss = await apiCall(
+      `/api/client/legal-dossier/documents/${docAXssHtml.id}/download?inline=1`,
+      { cookie: clientCookie }
+    );
+    assert.equal(dlAXss.status, 200);
+    assert.equal(dlAXss.headers.get('content-type'), 'application/octet-stream');
+    assert.ok(dlAXss.headers.get('content-disposition')?.startsWith('attachment;'));
+    assert.equal(dlAXss.headers.get('x-content-type-options'), 'nosniff');
+
+    // Company A CANNOT download Company B, UNMATCHED, or AMBIGUOUS documents (with or without query spoof)
+    for (const blockedUrl of [
+      `/api/client/legal-dossier/documents/${docBRc.id}/download`,
+      `/api/client/legal-dossier/documents/${docBRc.id}/download?inline=1&companyId=${company2Id}`,
+      `/api/client/legal-dossier/documents/${docBRc.id}/download?companyId=${company1Id}`,
+      `/api/client/legal-dossier/documents/${docUnmatched.id}/download`,
+      `/api/client/legal-dossier/documents/${docAmbiguous.id}/download?inline=1`,
+    ]) {
+      const blockedRes = await apiCall(blockedUrl, { cookie: clientCookie });
+      assert.equal(
+        blockedRes.status,
+        403,
+        `Company A devait recevoir 403 sur ${blockedUrl} (reçu ${blockedRes.status})`
+      );
+    }
+
+    // D. Company B sees ONLY its own Drive legal documents & cannot access Company A / UNMATCHED / AMBIGUOUS
+    const listB = await apiCall(
+      `/api/client/legal-dossier?companyId=${company1Id}`,
+      { cookie: client2Cookie }
+    );
+    assert.equal(listB.status, 200);
+    assert.equal(listB.data.documents.length, 2);
+    assert.ok(listB.data.documents.every((d: any) => d.companyId === company2Id));
+    assert.ok(listB.data.documents.some((d: any) => d.id === docBRc.id));
+
+    const dlBRc = await apiCall(
+      `/api/client/legal-dossier/documents/${docBRc.id}/download`,
+      { cookie: client2Cookie }
+    );
+    assert.equal(dlBRc.status, 200);
+    assert.equal(dlBRc.headers.get('content-type'), 'application/pdf');
+    assert.ok(dlBRc.buffer.toString('utf8').includes('RC_CASABLANCA_TECH'));
+
+    for (const blockedUrlB of [
+      `/api/client/legal-dossier/documents/${docAStatuts.id}/download`,
+      `/api/client/legal-dossier/documents/${docAManualBail.id}/download?companyId=${company1Id}`,
+      `/api/client/legal-dossier/documents/${docUnmatched.id}/download`,
+      `/api/client/legal-dossier/documents/${docAmbiguous.id}/download`,
+    ]) {
+      const blockedResB = await apiCall(blockedUrlB, { cookie: client2Cookie });
+      assert.equal(
+        blockedResB.status,
+        403,
+        `Company B devait recevoir 403 sur ${blockedUrlB} (reçu ${blockedResB.status})`
+      );
+    }
+
+    // E. Archived legal document is hidden from CLIENT list & returns 404 on CLIENT download (guaranteed restore)
+    const archRes = await apiCall(
+      `/api/admin/legal-dossier/documents/${docAManualBail.id}`,
+      {
+        method: 'PATCH',
+        cookie: adminCookie,
+        body: { isArchived: true },
+      }
+    );
+    assert.equal(archRes.status, 200);
+
+    try {
+      const listAAfterArchive = await apiCall('/api/client/legal-dossier', {
+        cookie: clientCookie,
+      });
+      assert.equal(
+        listAAfterArchive.data.documents.some((d: any) => d.id === docAManualBail.id),
+        false
+      );
+      const dlArchivedA = await apiCall(
+        `/api/client/legal-dossier/documents/${docAManualBail.id}/download`,
+        { cookie: clientCookie }
+      );
+      assert.equal(dlArchivedA.status, 404);
+    } finally {
+      const restoreArchRes = await apiCall(
+        `/api/admin/legal-dossier/documents/${docAManualBail.id}`,
+        {
+          method: 'PATCH',
+          cookie: adminCookie,
+          body: { isArchived: false },
+        }
+      );
+      assert.equal(restoreArchRes.status, 200);
+    }
+
+    // F. Document deleted from Google Drive is hidden from CLIENT list & returns 404 on CLIENT download/preview
+    const tempDriveId = 'file_sub_c1_temp_deleted_2026';
+    const svgDriveId = 'file_sub_c1_unsafe_svg_2026';
+    const originalSubfolderItems = [...driveStore[SUBFOLDER_C1_ID]];
+    try {
+      driveStore[SUBFOLDER_C1_ID] = [
+        ...originalSubfolderItems,
+        {
+          id: tempDriveId,
+          name: 'Avenant Bail Temporaire 2026.pdf',
+          mimeType: 'application/pdf',
+          size: 4096,
+          md5Checksum: 'tempdel1',
+          modifiedTime: '2026-11-21T09:00:00Z',
+          parents: [SUBFOLDER_C1_ID],
+          webViewLink: null,
+        },
+        {
+          id: svgDriveId,
+          name: '..\\cachet; "atlas"\n.svg',
+          mimeType: 'image/svg+xml',
+          size: 128,
+          md5Checksum: 'svg1',
+          modifiedTime: '2026-11-21T09:05:00Z',
+          parents: [SUBFOLDER_C1_ID],
+          webViewLink: null,
+        },
+      ];
+      driveContents[tempDriveId] = makePdfBuffer('TEMP_AVENANT_FOR_DELETE_TEST');
+      driveContents[svgDriveId] = Buffer.from('<svg onload="alert(1)"></svg>', 'utf8');
+
+      const syncAdded = await apiCall('/api/admin/legal-dossier/sync', {
+        method: 'POST',
+        cookie: adminCookie,
+      });
+      assert.equal(syncAdded.status, 200);
+
+      const docsAfterAdd = await apiCall('/api/admin/legal-dossier/documents', {
+        cookie: adminCookie,
+      });
+      const tempDoc = docsAfterAdd.data.items.find(
+        (d: any) => d.driveFileId === tempDriveId
+      );
+      const svgDoc = docsAfterAdd.data.items.find(
+        (d: any) => d.driveFileId === svgDriveId
+      );
+      assert.ok(tempDoc && svgDoc);
+
+      // Visible & downloadable before Drive deletion
+      const listBeforeDelete = await apiCall('/api/client/legal-dossier', {
+        cookie: clientCookie,
+      });
+      assert.ok(
+        listBeforeDelete.data.documents.some((d: any) => d.id === tempDoc.id)
+      );
+      const dlBeforeDelete = await apiCall(
+        `/api/client/legal-dossier/documents/${tempDoc.id}/download`,
+        { cookie: clientCookie }
+      );
+      assert.equal(dlBeforeDelete.status, 200);
+
+      // SVG requested with ?inline=1 MUST be forced to attachment + octet-stream with sanitized filename
+      const dlSvgA = await apiCall(
+        `/api/client/legal-dossier/documents/${svgDoc.id}/download?inline=1`,
+        { cookie: clientCookie }
+      );
+      assert.equal(dlSvgA.status, 200);
+      assert.equal(dlSvgA.headers.get('content-type'), 'application/octet-stream');
+      assert.equal(dlSvgA.headers.get('x-content-type-options'), 'nosniff');
+      const svgDisp = dlSvgA.headers.get('content-disposition') || '';
+      assert.ok(svgDisp.startsWith('attachment; filename="'));
+      assert.equal(svgDisp.includes('\n'), false);
+      assert.equal(svgDisp.includes('\r'), false);
+      assert.ok(!svgDisp.includes('..\\'));
+      const quotedMatch = svgDisp.match(/filename="([^"]*)"/);
+      assert.ok(quotedMatch);
+      assert.equal(quotedMatch[1].includes(';'), false);
+      assert.equal(quotedMatch[1].includes('\\'), false);
+
+      // Delete both temporary files from Google Drive and re-sync
+      driveStore[SUBFOLDER_C1_ID] = originalSubfolderItems;
+      const syncDeleted = await apiCall('/api/admin/legal-dossier/sync', {
+        method: 'POST',
+        cookie: adminCookie,
+      });
+      assert.equal(syncDeleted.status, 200);
+      assert.ok(syncDeleted.data.missingCount >= 2);
+
+      // Deleted Drive document MUST be invisible in CLIENT listing and return 404 on download & inline preview
+      const listAfterDelete = await apiCall('/api/client/legal-dossier', {
+        cookie: clientCookie,
+      });
+      assert.equal(listAfterDelete.status, 200);
+      assert.equal(
+        listAfterDelete.data.documents.some((d: any) => d.id === tempDoc.id),
+        false
+      );
+
+      const dlAfterDelete = await apiCall(
+        `/api/client/legal-dossier/documents/${tempDoc.id}/download`,
+        { cookie: clientCookie }
+      );
+      assert.equal(dlAfterDelete.status, 404);
+
+      const previewAfterDelete = await apiCall(
+        `/api/client/legal-dossier/documents/${tempDoc.id}/download?inline=1`,
+        { cookie: clientCookie }
+      );
+      assert.equal(previewAfterDelete.status, 404);
+    } finally {
+      driveStore[SUBFOLDER_C1_ID] = originalSubfolderItems;
+      delete driveContents[tempDriveId];
+      delete driveContents[svgDriveId];
+    }
+
+    // G. Audit logs capture CLIENT download events cleanly
+    const clientAuditCount = getDb()
+      .prepare(
+        `SELECT COUNT(*) as total FROM audit_logs WHERE action = 'LEGAL_DOC_DOWNLOAD' AND actor_role = 'CLIENT'`
+      )
+      .get() as { total: number };
+    assert.ok(clientAuditCount.total >= 6);
+  });
 });
+
+

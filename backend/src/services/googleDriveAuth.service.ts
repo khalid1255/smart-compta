@@ -429,6 +429,13 @@ export function startGoogleDriveOAuth(params: {
     );
   }
 
+  if (!Number.isInteger(params.sessionId) || params.sessionId <= 0) {
+    throw new LegalDriveError(
+      'Session administrateur invalide pour initier la connexion Google Drive.',
+      403
+    );
+  }
+
   const db = getDb();
   const rawState = crypto.randomBytes(32).toString('base64url');
   const stateHash = hashOAuthState(rawState);
@@ -486,7 +493,11 @@ export async function completeGoogleDriveOAuthCallback(params: {
     );
   }
 
-  if (params.currentSessionId === undefined) {
+  if (
+    params.currentSessionId === undefined ||
+    !Number.isInteger(params.currentSessionId) ||
+    params.currentSessionId <= 0
+  ) {
     throw new LegalDriveError(
       'Session administrateur requise pour ce retour OAuth.',
       403
@@ -528,19 +539,15 @@ export async function completeGoogleDriveOAuthCallback(params: {
       );
     }
 
-    if (row.session_id !== null && params.currentSessionId !== row.session_id) {
+    if (row.session_id === null || params.currentSessionId !== row.session_id) {
       throw new LegalDriveError(
         'Session administrateur incohérente pour ce retour OAuth.',
         403
       );
     }
 
-    if (
-      params.currentAdminId !== undefined &&
-      params.currentAdminId !== null &&
-      row.admin_id !== null &&
-      params.currentAdminId !== row.admin_id
-    ) {
+    const expectedAdminId = params.currentAdminId ?? null;
+    if (row.admin_id !== expectedAdminId) {
       throw new LegalDriveError(
         'Session administrateur incohérente pour ce retour OAuth.',
         403

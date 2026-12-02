@@ -31,6 +31,7 @@ const ADMIN_NAV: NavItem[] = [
 const BASE_CLIENT_NAV: NavItem[] = [
   { id: 'overview', label: 'Espace Entreprise', icon: 'company' },
   { id: 'documents', label: 'Mes documents', icon: 'documents' },
+  { id: 'legal-dossier', label: 'Dossier juridique', icon: 'legal' },
   { id: 'deadlines', label: 'Mes échéances fiscales', icon: 'deadlines' },
   { id: 'quotations', label: 'Mes devis', icon: 'quotations' },
   { id: 'invoices', label: 'Mes factures', icon: 'invoices' },
@@ -238,6 +239,10 @@ function AppShell() {
       documents: {
         title: 'Mes documents',
         breadcrumb: `SMART COMPTA / ${session.user.companyName} / Documents`,
+      },
+      'legal-dossier': {
+        title: 'Dossier juridique',
+        breadcrumb: `SMART COMPTA / ${session.user.companyName} / Dossier juridique`,
       },
       deadlines: {
         title: 'Mes échéances fiscales',

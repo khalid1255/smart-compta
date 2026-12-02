@@ -16,6 +16,7 @@ import {
   ClientDocumentsWorkspace,
   type ClientGedRubric,
 } from '../components/ged/ClientDocumentsWorkspace';
+import { ClientLegalDossierSection } from '../components/legal/ClientLegalDossierSection';
 import {
   formatAuditAction,
   formatDateCasablanca,
@@ -27,6 +28,7 @@ import {
 export type ClientTabId =
   | 'overview'
   | 'documents'
+  | 'legal-dossier'
   | 'deadlines'
   | 'quotations'
   | 'invoices';
@@ -425,6 +427,11 @@ export function ClientPortalPage({
         onUnreadCountChange={onUnreadNotificationsChange}
       />
     );
+  }
+
+  // Tab: Dossier juridique (company-isolated Google Drive legal documents)
+  if (activeTab === 'legal-dossier') {
+    return <ClientLegalDossierSection />;
   }
 
   // Tab: Mes échéances fiscales
@@ -1948,9 +1955,18 @@ export function ClientPortalPage({
           <h3 className="text-sm font-semibold text-slate-900">
             Fiche signalétique fiscale et juridique
           </h3>
-          <span className="text-xs text-slate-500">
-            Consultation en lecture seule
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-slate-500">
+              Consultation en lecture seule
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('legal-dossier')}
+              className="text-xs font-medium text-navy-900 hover:text-gold-600 whitespace-nowrap"
+            >
+              Ouvrir le dossier juridique
+            </button>
+          </div>
         </div>
 
         <dl className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 p-4 sm:p-6 text-xs">

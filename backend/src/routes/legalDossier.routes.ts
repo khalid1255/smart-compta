@@ -3,7 +3,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { getAppConfig } from '../config/env.ts';
 import { LEGAL_DOCUMENT_CATEGORIES } from '../database/migrations/010_legal_dossier_google_drive.ts';
-import { requireAdmin } from '../middleware/auth.ts';
+import { requireAdmin, requireClient } from '../middleware/auth.ts';
 import { DocumentServiceError } from '../services/documents.service.ts';
 import {
   completeGoogleDriveOAuthCallback,
@@ -16,6 +16,7 @@ import {
   addCompanyLegalAlias,
   deleteCompanyLegalAlias,
   downloadLegalDocumentFromDrive,
+  getClientLegalDossier,
   getCompanyLegalDossier,
   listUnmatchedAndAllLegalDocuments,
   saveGoogleDriveFolderConfig,
@@ -61,6 +62,38 @@ const SAFE_INLINE_PREVIEW_MIMES = new Set([
   'image/gif',
   'image/webp',
 ]);
+
+function sanitizeDownloadFilename(rawFilename: string): string {
+  const withoutControls = (rawFilename || '')
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .replace(/[/\\]/g, '_');
+  const basename = withoutControls
+    .replace(/^\.+/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180);
+  if (!basename || basename === '.' || basename === '..') {
+    return 'document';
+  }
+  return basename;
+}
+
+function buildSafeContentDisposition(
+  rawFilename: string,
+  dispositionType: 'inline' | 'attachment'
+): string {
+  const safeName = sanitizeDownloadFilename(rawFilename);
+  const safeAscii =
+    safeName
+      .replace(/[^\x20-\x7e]/g, '_')
+      .replace(/["\\;/?:*<>|]/g, '_')
+      .trim() || 'document';
+  const encoded = encodeURIComponent(safeName).replace(
+    /['()*!]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `${dispositionType}; filename="${safeAscii}"; filename*=UTF-8''${encoded}`;
+}
 
 function resolveDownloadHeaders(
   mimeType: string,
@@ -459,13 +492,11 @@ export function createLegalDossierRouter(): Router {
           fileData.mimeType,
           inline
         );
-        const safeAscii = fileData.filename.replace(/["\\\r\n]/g, '_');
-        const encoded = encodeURIComponent(fileData.filename);
 
         res.setHeader('Content-Type', contentType);
         res.setHeader(
           'Content-Disposition',
-          `${dispositionType}; filename="${safeAscii}"; filename*=UTF-8''${encoded}`
+          buildSafeContentDisposition(fileData.filename, dispositionType)
         );
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'private, no-store');
@@ -623,6 +654,79 @@ export function createLegalDossierRouter(): Router {
         res.json({ ok: true });
       } catch (err) {
         sendError(res, err, "Erreur lors de la suppression de l'alias.");
+      }
+    }
+  );
+
+  // ================= CLIENT: OWN LEGAL DOSSIER (STRICTLY COMPANY-ISOLATED) =================
+
+  router.get('/client/legal-dossier', requireClient, (req, res) => {
+    if (req.auth?.role !== 'CLIENT') {
+      res.status(403).json({ error: 'Accès refusé.' });
+      return;
+    }
+    try {
+      const result = getClientLegalDossier({
+        companyId: req.auth.companyId,
+        category:
+          typeof req.query.category === 'string'
+            ? req.query.category
+            : undefined,
+        search:
+          typeof req.query.search === 'string' ? req.query.search : undefined,
+      });
+      res.json(result);
+    } catch (err) {
+      sendError(
+        res,
+        err,
+        'Erreur lors du chargement de votre dossier juridique.'
+      );
+    }
+  });
+
+  router.get(
+    '/client/legal-dossier/documents/:id/download',
+    requireClient,
+    async (req, res) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
+        return;
+      }
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
+        return;
+      }
+      try {
+        const fileData = await downloadLegalDocumentFromDrive({
+          documentId: id,
+          requiredCompanyId: req.auth.companyId,
+          actorRole: 'CLIENT',
+          actorId: req.auth.companyId,
+          actorLabel: `${req.auth.client.companyName} (${req.auth.client.ifNumber})`,
+          ipAddress: getClientIp(req),
+        });
+        const inline = req.query.inline === '1' || req.query.inline === 'true';
+        const { contentType, dispositionType } = resolveDownloadHeaders(
+          fileData.mimeType,
+          inline
+        );
+
+        res.setHeader('Content-Type', contentType);
+        res.setHeader(
+          'Content-Disposition',
+          buildSafeContentDisposition(fileData.filename, dispositionType)
+        );
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.send(fileData.buffer);
+      } catch (err) {
+        sendError(
+          res,
+          err,
+          'Erreur lors du téléchargement du document juridique.'
+        );
       }
     }
   );

@@ -14,6 +14,7 @@ import {
   LogOut,
   Menu,
   X,
+  Scale,
 } from 'lucide-react';
 import type { SessionState } from '../context/AuthContext';
 
@@ -30,7 +31,8 @@ export interface NavItem {
     | 'finance'
     | 'invoices'
     | 'audit'
-    | 'company';
+    | 'company'
+    | 'legal';
 }
 
 interface LayoutProps {
@@ -73,6 +75,9 @@ function NavIcon({ icon }: { icon: NavItem['icon'] }) {
   }
   if (icon === 'company') {
     return <Building2 className="h-4 w-4 shrink-0" aria-hidden="true" />;
+  }
+  if (icon === 'legal') {
+    return <Scale className="h-4 w-4 shrink-0" aria-hidden="true" />;
   }
   return <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" />;
 }

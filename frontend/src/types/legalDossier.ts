@@ -107,3 +107,27 @@ export interface AdminLegalDocumentsOverviewResponse {
   recentRuns: LegalSyncRunDto[];
   categories: readonly LegalDocumentCategory[];
 }
+
+export interface ClientLegalDocumentDto {
+  id: number;
+  companyId: number;
+  title: string;
+  filename: string;
+  legalCategory: LegalDocumentCategory;
+  mimeType: string;
+  fileSize: number | null;
+  modifiedAt: string | null;
+  lastSyncedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClientLegalDossierResponse {
+  categories: readonly LegalDocumentCategory[];
+  documents: ClientLegalDocumentDto[];
+  groupedByCategory: Record<LegalDocumentCategory, ClientLegalDocumentDto[]>;
+  stats: {
+    total: number;
+    byCategory: Record<LegalDocumentCategory, number>;
+  };
+}

@@ -742,6 +742,36 @@ export interface LegalSyncRunDto {
   finishedAt: string | null;
 }
 
+export interface ClientLegalDocumentDto {
+  id: number;
+  companyId: number;
+  title: string;
+  filename: string;
+  legalCategory: LegalDocumentCategory;
+  mimeType: string;
+  fileSize: number | null;
+  modifiedAt: string | null;
+  lastSyncedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function mapClientLegalDocRow(row: any): ClientLegalDocumentDto {
+  return {
+    id: row.id,
+    companyId: row.company_id,
+    title: row.title,
+    filename: row.drive_name,
+    legalCategory: row.legal_category as LegalDocumentCategory,
+    mimeType: row.mime_type,
+    fileSize: row.file_size ?? null,
+    modifiedAt: row.drive_modified_time ?? row.last_synced_at ?? null,
+    lastSyncedAt: row.last_synced_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 function mapLegalDocRow(row: any): LegalDocumentDto {
   let candidates: number[] = [];
   if (row.candidate_company_ids_json) {
@@ -1334,6 +1364,96 @@ export function getCompanyLegalDossier(params: {
   };
 }
 
+export function getClientLegalDossier(params: {
+  companyId: number;
+  category?: string;
+  search?: string;
+}): {
+  categories: readonly LegalDocumentCategory[];
+  documents: ClientLegalDocumentDto[];
+  groupedByCategory: Record<LegalDocumentCategory, ClientLegalDocumentDto[]>;
+  stats: {
+    total: number;
+    byCategory: Record<LegalDocumentCategory, number>;
+  };
+} {
+  if (!Number.isInteger(params.companyId) || params.companyId <= 0) {
+    throw new LegalDriveError('Identifiant entreprise invalide.', 400);
+  }
+
+  const db = getDb();
+  const company = db
+    .prepare(
+      `SELECT id FROM companies WHERE id = ? AND status = 'ACTIVE' AND is_archived = 0`
+    )
+    .get(params.companyId) as { id: number } | undefined;
+
+  if (!company) {
+    throw new LegalDriveError('Entreprise introuvable.', 404);
+  }
+
+  const where: string[] = [
+    'ld.company_id = ?',
+    'ld.is_deleted_on_drive = 0',
+    'ld.is_archived = 0',
+    "ld.match_status IN ('MATCHED', 'MANUAL')",
+  ];
+  const sqlParams: Array<string | number> = [company.id];
+
+  if (params.category && params.category !== 'ALL') {
+    where.push('ld.legal_category = ?');
+    sqlParams.push(assertValidLegalCategory(params.category));
+  }
+  const search = params.search?.trim();
+  if (search) {
+    const p = `%${search}%`;
+    where.push(`(ld.title LIKE ? OR ld.drive_name LIKE ?)`);
+    sqlParams.push(p, p);
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT ld.id, ld.company_id, ld.title, ld.drive_name, ld.legal_category,
+              ld.mime_type, ld.file_size, ld.drive_modified_time,
+              ld.last_synced_at, ld.created_at, ld.updated_at
+       FROM legal_documents ld
+       WHERE ${where.join(' AND ')}
+       ORDER BY ld.legal_category ASC, ld.updated_at DESC, ld.id DESC`
+    )
+    .all(...sqlParams) as any[];
+
+  const documents = rows.map(mapClientLegalDocRow);
+
+  const groupedByCategory = {} as Record<
+    LegalDocumentCategory,
+    ClientLegalDocumentDto[]
+  >;
+  const byCategory = {} as Record<LegalDocumentCategory, number>;
+  for (const cat of LEGAL_DOCUMENT_CATEGORIES) {
+    groupedByCategory[cat] = [];
+    byCategory[cat] = 0;
+  }
+  for (const doc of documents) {
+    const cat = (LEGAL_DOCUMENT_CATEGORIES as readonly string[]).includes(
+      doc.legalCategory
+    )
+      ? doc.legalCategory
+      : 'Autres documents juridiques';
+    groupedByCategory[cat].push(doc);
+    byCategory[cat] += 1;
+  }
+
+  return {
+    categories: LEGAL_DOCUMENT_CATEGORIES,
+    documents,
+    groupedByCategory,
+    stats: {
+      total: documents.length,
+      byCategory,
+    },
+  };
+}
+
 export function listUnmatchedAndAllLegalDocuments(params: {
   matchStatus?: string;
   category?: string;
@@ -1682,6 +1802,7 @@ export async function uploadCompanyLegalDocumentToDrive(params: {
 export async function downloadLegalDocumentFromDrive(params: {
   documentId: number;
   requiredCompanyId?: number;
+  actorRole?: 'ADMIN' | 'CLIENT';
   actorId: number | null;
   actorLabel: string;
   ipAddress: string | null;
@@ -1690,10 +1811,12 @@ export async function downloadLegalDocumentFromDrive(params: {
   mimeType: string;
   filename: string;
 }> {
+  const actorRole = params.actorRole === 'CLIENT' ? 'CLIENT' : 'ADMIN';
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT id, company_id, drive_file_id, drive_name, title, mime_type, is_deleted_on_drive
+      `SELECT id, company_id, drive_file_id, drive_name, title, mime_type,
+              match_status, is_deleted_on_drive, is_archived
        FROM legal_documents WHERE id = ?`
     )
     .get(params.documentId) as
@@ -1704,17 +1827,26 @@ export async function downloadLegalDocumentFromDrive(params: {
         drive_name: string;
         title: string;
         mime_type: string;
+        match_status: string;
         is_deleted_on_drive: number;
+        is_archived: number;
       }
     | undefined;
 
-  if (!row || row.is_deleted_on_drive === 1) {
+  if (
+    !row ||
+    row.is_deleted_on_drive === 1 ||
+    (actorRole === 'CLIENT' && row.is_archived === 1)
+  ) {
     throw new LegalDriveError('Document juridique introuvable.', 404);
   }
 
   if (
     params.requiredCompanyId !== undefined &&
-    row.company_id !== params.requiredCompanyId
+    (row.company_id !== params.requiredCompanyId ||
+      (actorRole === 'CLIENT' &&
+        row.match_status !== 'MATCHED' &&
+        row.match_status !== 'MANUAL'))
   ) {
     throw new LegalDriveError(
       'Accès refusé à ce document juridique pour cette entreprise.',
@@ -1733,7 +1865,7 @@ export async function downloadLegalDocumentFromDrive(params: {
     : row.drive_name;
 
   recordAuditLog({
-    actorRole: 'ADMIN',
+    actorRole,
     actorId: params.actorId,
     actorLabel: params.actorLabel,
     action: 'LEGAL_DOC_DOWNLOAD',
