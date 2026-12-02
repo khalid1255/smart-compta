@@ -801,6 +801,43 @@ describe('SMART COMPTA — Phase 9: Dossier juridique connecté à Google Drive 
       });
       assert.equal(badStart.status, 503);
       assert.ok(String(badStart.data.error).includes('.apps.googleusercontent.com'));
+
+      // Invalid HTTP/HTTPS redirect URI makes oauthConfigured false and blocks start
+      process.env.GOOGLE_CLIENT_ID =
+        '1234567890-abc123.apps.googleusercontent.com';
+      for (const invalidRedirect of [
+        'ftp://smart-compta.fly.dev/api/admin/google-drive/oauth/callback',
+        '/api/admin/google-drive/oauth/callback',
+        'smart-compta.fly.dev/callback',
+      ]) {
+        process.env.GOOGLE_OAUTH_REDIRECT_URI = invalidRedirect;
+
+        const invalidRedirectStatus = await apiCall(
+          '/api/admin/google-drive/status',
+          { cookie: adminCookie }
+        );
+        assert.equal(invalidRedirectStatus.status, 200);
+        assert.equal(invalidRedirectStatus.data.oauthConfigured, false);
+        assert.ok(
+          invalidRedirectStatus.data.missingEnvVars.includes(
+            'GOOGLE_OAUTH_REDIRECT_URI (URL http/https invalide)'
+          )
+        );
+
+        const invalidRedirectStart = await apiCall(
+          '/api/admin/google-drive/oauth/start',
+          {
+            method: 'POST',
+            cookie: adminCookie,
+          }
+        );
+        assert.equal(invalidRedirectStart.status, 503);
+        assert.ok(
+          String(invalidRedirectStart.data.error).includes(
+            'URL de redirection OAuth invalide'
+          )
+        );
+      }
     } finally {
       if (prevClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
       else process.env.GOOGLE_CLIENT_ID = prevClientId;
