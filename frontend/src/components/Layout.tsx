@@ -14,7 +14,6 @@ import {
   Bell,
   LogOut,
   Menu,
-  Settings,
   X,
 } from 'lucide-react';
 import type { SessionState } from '../context/AuthContext';
@@ -33,8 +32,6 @@ export interface NavItem {
     | 'invoices'
     | 'assistant'
     | 'audit'
-    | 'settings'
-    | 'notifications'
     | 'company';
 }
 
@@ -79,12 +76,6 @@ function NavIcon({ icon }: { icon: NavItem['icon'] }) {
   if (icon === 'audit') {
     return <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />;
   }
-  if (icon === 'settings') {
-    return <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />;
-  }
-  if (icon === 'notifications') {
-    return <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />;
-  }
   if (icon === 'company') {
     return <Building2 className="h-4 w-4 shrink-0" aria-hidden="true" />;
   }
@@ -123,7 +114,7 @@ export function Layout({
   const identityMeta =
     session.role === 'ADMIN'
       ? `Cabinet · ${session.user.email}`
-      : `IF ${session.user.ifNumber} · Portail Entreprise`;
+      : `IF ${session.user.ifNumber} · Espace client`;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">

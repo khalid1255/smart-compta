@@ -469,11 +469,29 @@ export function InvoicesTab({
               {formatMad(selectedInvoice.totalTtc)} · Payé :{' '}
               {formatMad(selectedInvoice.amountPaid)}
             </p>
+            <div className="mt-2 flex items-center gap-2">
+              <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${
+                    selectedInvoice.paymentProgressPercent === 100
+                      ? 'bg-emerald-600'
+                      : 'bg-navy-900'
+                  }`}
+                  style={{ width: `${selectedInvoice.paymentProgressPercent}%` }}
+                />
+              </div>
+              <span className="font-mono text-slate-600">
+                {selectedInvoice.paymentProgressPercent}%
+              </span>
+            </div>
           </div>
           <div>
             <p className="text-slate-500">Reste à payer</p>
             <p className="mt-1 font-mono tabular-nums font-semibold text-base text-gold-600">
               {formatMad(selectedInvoice.remainingBalance)}
+            </p>
+            <p className="mt-1">
+              <StatusText status={selectedInvoice.paymentStatus} />
             </p>
           </div>
         </div>
@@ -719,6 +737,13 @@ export function InvoicesTab({
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <StatusText status={inv.status} />
+                      {inv.status !== 'Brouillon' &&
+                        inv.status !== 'Annulée' &&
+                        inv.status !== inv.paymentStatus && (
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            {inv.paymentStatus} ({inv.paymentProgressPercent}%)
+                          </p>
+                        )}
                     </td>
                     <td className="py-3.5 px-5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">

@@ -13,6 +13,7 @@ import { createDeadlinesRouter } from './routes/deadlines.routes.ts';
 import { createDocumentsRouter } from './routes/documents.routes.ts';
 import { createFinanceRouter } from './routes/finance.routes.ts';
 import { createHealthRouter } from './routes/health.routes.ts';
+import { createLegalDossierRouter } from './routes/legalDossier.routes.ts';
 import { createQuotationsRouter } from './routes/quotations.routes.ts';
 
 export interface CreateAppOptions {
@@ -50,6 +51,7 @@ export function createApiApp(options?: CreateAppOptions): Express {
   app.use('/api', createDashboardRouter());
   app.use('/api', createClientsRouter());
   app.use('/api', createDocumentsRouter());
+  app.use('/api', createLegalDossierRouter());
   app.use('/api', createDeadlinesRouter());
   app.use('/api', createCatalogRouter());
   app.use('/api', createQuotationsRouter());

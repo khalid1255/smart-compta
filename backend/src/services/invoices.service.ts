@@ -26,9 +26,8 @@ function notifyClientInvoiceIssued(params: {
   createNotification({
     recipientRole: 'CLIENT',
     companyId: params.companyId,
-    eventType: 'INVOICE_ISSUED',
-    entityType: 'INVOICE',
-    entityId: params.invoiceId,
+    notificationType: 'INVOICE_ISSUED',
+    eventKey: `INVOICE:${params.invoiceId}:INVOICE_ISSUED:CLIENT`,
     severity: 'INFO',
     title: `Nouvelle facture : ${params.reference}`,
     message: `La facture ${params.reference} d’un montant de ${amountText} a été émise.${dueSuffix}`,
@@ -113,6 +112,46 @@ export interface InvoiceHistoryDto {
   createdAt: string;
 }
 
+export type InvoicePaymentStatus =
+  | 'Non payée'
+  | 'Partiellement payée'
+  | 'Payée';
+
+export function computeInvoicePaymentStatus(
+  amountPaidCents: number,
+  totalTtcCents: number,
+  invoiceStatus?: string
+): InvoicePaymentStatus {
+  if (totalTtcCents <= 0) {
+    return invoiceStatus === 'Payée' || amountPaidCents > 0
+      ? 'Payée'
+      : 'Non payée';
+  }
+  if (amountPaidCents >= totalTtcCents) {
+    return 'Payée';
+  }
+  if (amountPaidCents > 0) {
+    return 'Partiellement payée';
+  }
+  return 'Non payée';
+}
+
+export function computePaymentProgressPercent(
+  amountPaidCents: number,
+  totalTtcCents: number
+): number {
+  if (totalTtcCents <= 0) {
+    return amountPaidCents > 0 ? 100 : 0;
+  }
+  if (amountPaidCents >= totalTtcCents) {
+    return 100;
+  }
+  if (amountPaidCents <= 0) {
+    return 0;
+  }
+  return Math.min(99, Math.max(1, Math.round((amountPaidCents / totalTtcCents) * 100)));
+}
+
 export interface InvoicePaymentSummaryDto {
   id: number;
   receiptReference: string;
@@ -121,8 +160,10 @@ export interface InvoicePaymentSummaryDto {
   paymentDate: string;
   paymentMethod: string;
   paymentReference: string | null;
-  observation: string | null;
-  isVoided: boolean;
+  observation?: string | null;
+  isVoided?: boolean;
+  correctedAt?: string | null;
+  lastCorrectionReason?: string | null;
   createdAt: string;
 }
 
@@ -135,6 +176,8 @@ export interface InvoiceDto {
   companyName: string;
   companyIf: string;
   status: InvoiceStatus;
+  paymentStatus: InvoicePaymentStatus;
+  paymentProgressPercent: number;
   issueDate: string;
   dueDate: string | null;
   discountPercent: number;
@@ -178,6 +221,8 @@ export interface ClientInvoiceDto {
   companyName: string;
   companyIf: string;
   status: InvoiceStatus;
+  paymentStatus: InvoicePaymentStatus;
+  paymentProgressPercent: number;
   issueDate: string;
   dueDate: string | null;
   discountPercent: number;
@@ -577,6 +622,15 @@ function parseClientSnapshot(jsonStr: string): InvoiceClientSnapshot {
 }
 
 function mapInvoiceRow(row: InvoiceDbRow, includeInternal: boolean): InvoiceDto {
+  const paymentStatus = computeInvoicePaymentStatus(
+    row.amount_paid_cents,
+    row.total_ttc_cents,
+    row.status
+  );
+  const paymentProgressPercent = computePaymentProgressPercent(
+    row.amount_paid_cents,
+    row.total_ttc_cents
+  );
   const dto: InvoiceDto = {
     id: row.id,
     reference: row.reference,
@@ -586,6 +640,8 @@ function mapInvoiceRow(row: InvoiceDbRow, includeInternal: boolean): InvoiceDto 
     companyName: row.company_name,
     companyIf: row.if_number,
     status: row.status,
+    paymentStatus,
+    paymentProgressPercent,
     issueDate: row.issue_date,
     dueDate: row.due_date,
     discountPercent: row.discount_percent,
@@ -679,7 +735,8 @@ function loadInvoicePayments(invoiceId: number): InvoicePaymentSummaryDto[] {
   const rows = db
     .prepare(
       `SELECT id, receipt_reference, amount_cents, payment_date, payment_method,
-              payment_reference, observation, is_voided, created_at
+              payment_reference, observation, is_voided, corrected_at,
+              last_correction_reason, created_at
        FROM payments
        WHERE invoice_id = ?
        ORDER BY payment_date DESC, id DESC`
@@ -693,6 +750,8 @@ function loadInvoicePayments(invoiceId: number): InvoicePaymentSummaryDto[] {
     payment_reference: string | null;
     observation: string | null;
     is_voided: number;
+    corrected_at: string | null;
+    last_correction_reason: string | null;
     created_at: string;
   }>;
 
@@ -706,8 +765,60 @@ function loadInvoicePayments(invoiceId: number): InvoicePaymentSummaryDto[] {
     paymentReference: r.payment_reference,
     observation: r.observation,
     isVoided: r.is_voided === 1,
+    correctedAt: r.corrected_at,
+    lastCorrectionReason: r.last_correction_reason,
     createdAt: r.created_at,
   }));
+}
+
+function loadClientInvoicePaymentsMap(
+  companyId: number,
+  invoiceId?: number
+): Map<number, InvoicePaymentSummaryDto[]> {
+  const db = getDb();
+  const sql = invoiceId
+    ? `SELECT id, invoice_id, receipt_reference, amount_cents, payment_date,
+              payment_method, payment_reference, created_at
+       FROM payments
+       WHERE company_id = ? AND invoice_id = ? AND is_voided = 0
+       ORDER BY payment_date DESC, id DESC`
+    : `SELECT id, invoice_id, receipt_reference, amount_cents, payment_date,
+              payment_method, payment_reference, created_at
+       FROM payments
+       WHERE company_id = ? AND is_voided = 0
+       ORDER BY payment_date DESC, id DESC`;
+
+  const rows = (
+    invoiceId
+      ? db.prepare(sql).all(companyId, invoiceId)
+      : db.prepare(sql).all(companyId)
+  ) as Array<{
+    id: number;
+    invoice_id: number;
+    receipt_reference: string;
+    amount_cents: number;
+    payment_date: string;
+    payment_method: string;
+    payment_reference: string | null;
+    created_at: string;
+  }>;
+
+  const map = new Map<number, InvoicePaymentSummaryDto[]>();
+  for (const r of rows) {
+    const list = map.get(r.invoice_id) || [];
+    list.push({
+      id: r.id,
+      receiptReference: r.receipt_reference,
+      amount: centsToAmount(r.amount_cents),
+      amountCents: r.amount_cents,
+      paymentDate: r.payment_date,
+      paymentMethod: r.payment_method,
+      paymentReference: r.payment_reference,
+      createdAt: r.created_at,
+    });
+    map.set(r.invoice_id, list);
+  }
+  return map;
 }
 
 function loadInvoiceHistory(invoiceId: number): InvoiceHistoryDto[] {
@@ -1733,6 +1844,15 @@ function toClientInvoiceDto(row: InvoiceDbRow): ClientInvoiceDto {
     companyName: row.company_name,
     companyIf: row.if_number,
     status: row.status,
+    paymentStatus: computeInvoicePaymentStatus(
+      row.amount_paid_cents,
+      row.total_ttc_cents,
+      row.status
+    ),
+    paymentProgressPercent: computePaymentProgressPercent(
+      row.amount_paid_cents,
+      row.total_ttc_cents
+    ),
     issueDate: row.issue_date,
     dueDate: row.due_date,
     discountPercent: row.discount_percent,
@@ -1755,7 +1875,7 @@ function toClientInvoiceDto(row: InvoiceDbRow): ClientInvoiceDto {
 
 export function listClientInvoices(
   companyId: number,
-  params?: { status?: string; search?: string }
+  params?: { status?: string; paymentStatus?: string; search?: string }
 ): ClientInvoiceDto[] {
   syncOverdueInvoices();
   const db = getDb();
@@ -1773,6 +1893,21 @@ export function listClientInvoices(
   ) {
     conditions.push('i.status = ?');
     queryParams.push(params.status);
+  }
+
+  if (params?.paymentStatus && params.paymentStatus !== 'ALL') {
+    const ps = params.paymentStatus.trim();
+    if (ps === 'Non payée' || ps === 'UNPAID') {
+      conditions.push("i.status != 'Annulée' AND i.amount_paid_cents = 0");
+    } else if (ps === 'Partiellement payée' || ps === 'PARTIAL') {
+      conditions.push(
+        "i.status != 'Annulée' AND i.amount_paid_cents > 0 AND i.remaining_cents > 0"
+      );
+    } else if (ps === 'Payée' || ps === 'PAID') {
+      conditions.push(
+        "i.status != 'Annulée' AND i.total_ttc_cents > 0 AND i.amount_paid_cents >= i.total_ttc_cents"
+      );
+    }
   }
 
   if (params?.search && params.search.trim().length > 0) {
@@ -1793,7 +1928,13 @@ export function listClientInvoices(
     )
     .all(...queryParams) as InvoiceDbRow[];
 
-  return rows.map(toClientInvoiceDto);
+  const paymentsMap = loadClientInvoicePaymentsMap(companyId);
+
+  return rows.map((row) => {
+    const dto = toClientInvoiceDto(row);
+    dto.payments = paymentsMap.get(row.id) || [];
+    return dto;
+  });
 }
 
 export function getClientInvoiceById(
@@ -1817,6 +1958,6 @@ export function getClientInvoiceById(
 
   const dto = toClientInvoiceDto(row);
   dto.items = loadInvoiceItems(invoiceId);
-  dto.payments = loadInvoicePayments(invoiceId).filter((p) => !p.isVoided);
+  dto.payments = loadClientInvoicePaymentsMap(companyId, invoiceId).get(invoiceId) || [];
   return dto;
 }

@@ -4,7 +4,10 @@ import path from 'node:path';
 import { getAppConfig } from '../config/env.ts';
 import { getDb } from '../database/connection.ts';
 import { recordAuditLog } from './audit.service.ts';
-import { createNotification } from './notifications.service.ts';
+import {
+  buildFolderPathLabel,
+  resolveOrCreateAutoFolderForDocument,
+} from './documentFolders.service.ts';
 
 export class DocumentServiceError extends Error {
   statusCode: number;
@@ -15,6 +18,23 @@ export class DocumentServiceError extends Error {
     this.statusCode = statusCode;
   }
 }
+
+export type DocumentLifecycleStatus =
+  | 'Envoyé'
+  | 'Reçu'
+  | 'En cours de traitement'
+  | 'Validé'
+  | 'Refusé'
+  | 'Document à corriger';
+
+export const DOCUMENT_LIFECYCLE_STATUSES: readonly DocumentLifecycleStatus[] = [
+  'Envoyé',
+  'Reçu',
+  'En cours de traitement',
+  'Validé',
+  'Refusé',
+  'Document à corriger',
+];
 
 export interface DocumentDto {
   id: number;
@@ -28,15 +48,49 @@ export interface DocumentDto {
   mimeType: string;
   fileSize: number;
   uploadedByAdminId: number | null;
-  uploadedByRole: 'ADMIN' | 'CLIENT';
-  uploadedByCompanyId: number | null;
+  folderId: number | null;
+  folderPath: string | null;
+  year: number | null;
+  month: number | null;
+  accountingPeriod: string | null;
+  taxDeadlineId: number | null;
+  taxDeadlineTitle: string | null;
+  invoiceId: number | null;
+  invoiceReference: string | null;
+  sourceOrigin: 'ADMIN' | 'CLIENT';
+  documentStatus: DocumentLifecycleStatus;
+  clientComment: string | null;
+  internalNotes?: string | null;
+  tags: string[];
+  isArchived: boolean;
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DocumentActivityLogDto {
+  id: number;
+  documentId: number;
+  companyId: number;
+  action: string;
+  summary: string;
+  details: Record<string, unknown> | null;
+  actorRole: string;
+  actorLabel: string;
+  createdAt: string;
 }
 
 export interface ListDocumentsParams {
   companyId?: number;
   category?: string;
+  folderId?: number;
+  year?: number;
+  month?: number;
+  accountingPeriod?: string;
+  status?: string;
+  tag?: string;
+  sourceOrigin?: string;
+  archived?: 'ACTIVE' | 'ARCHIVED' | 'ALL';
   dateFrom?: string;
   dateTo?: string;
   search?: string;
@@ -57,9 +111,14 @@ const ALLOWED_EXTENSION_TO_MIME: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
+  '.docx':
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx':
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 
 function validateFileMagicBytes(mime: string, buffer: Buffer): boolean {
   if (buffer.length === 0) return false;
@@ -77,6 +136,29 @@ function validateFileMagicBytes(mime: string, buffer: Buffer): boolean {
   if (mime === 'image/png') {
     if (buffer.length < 8) return false;
     return buffer.subarray(0, 8).equals(PNG_MAGIC);
+  }
+
+  if (
+    mime ===
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  ) {
+    if (buffer.length < 30) return false;
+    if (!buffer.subarray(0, 4).equals(ZIP_MAGIC)) return false;
+    const asciiScan = buffer.toString('latin1');
+    return (
+      asciiScan.includes('word/') || asciiScan.includes('[Content_Types].xml')
+    );
+  }
+
+  if (
+    mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  ) {
+    if (buffer.length < 30) return false;
+    if (!buffer.subarray(0, 4).equals(ZIP_MAGIC)) return false;
+    const asciiScan = buffer.toString('latin1');
+    return (
+      asciiScan.includes('xl/') || asciiScan.includes('[Content_Types].xml')
+    );
   }
 
   return false;
@@ -110,7 +192,7 @@ export function validateAndInspectUpload(params: {
   const expectedMime = ALLOWED_EXTENSION_TO_MIME[ext];
   if (!expectedMime) {
     throw new DocumentServiceError(
-      'Format de fichier non autorisé. Formats acceptés : PDF, JPG, JPEG, PNG.',
+      'Format de fichier non autorisé. Formats acceptés : PDF, JPG, JPEG, PNG, DOCX, XLSX.',
       400
     );
   }
@@ -129,7 +211,7 @@ export function validateAndInspectUpload(params: {
 
   if (!validateFileMagicBytes(expectedMime, params.buffer)) {
     throw new DocumentServiceError(
-      'Le contenu réel du fichier ne correspond pas au format déclaré (PDF, JPG ou PNG).',
+      'Le contenu réel du fichier ne correspond pas au format déclaré (PDF, JPG, PNG, DOCX ou XLSX).',
       400
     );
   }
@@ -163,24 +245,92 @@ export function resolveSafeDocumentPath(storedFilename: string): string {
   return resolved;
 }
 
-function mapDocumentRow(row: {
-  id: number;
-  company_id: number;
-  company_name: string;
-  if_number: string;
-  title: string;
-  category: string;
-  description: string | null;
-  original_filename: string;
-  mime_type: string;
-  file_size: number;
-  uploaded_by_admin_id: number | null;
-  uploaded_by_role?: 'ADMIN' | 'CLIENT' | null;
-  uploaded_by_company_id?: number | null;
-  created_at: string;
-  updated_at: string;
-}): DocumentDto {
-  return {
+export function normalizeTags(raw: string[] | string | undefined | null): string[] {
+  if (!raw) return [];
+  const items = Array.isArray(raw) ? raw : String(raw).split(',');
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const item of items) {
+    const trimmed = item.trim().slice(0, 50);
+    if (trimmed.length >= 2) {
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        clean.push(trimmed);
+      }
+    }
+  }
+  return clean.slice(0, 20);
+}
+
+export function syncDocumentTags(documentId: number, tags: string[]): void {
+  const db = getDb();
+  db.prepare('DELETE FROM document_tags WHERE document_id = ?').run(documentId);
+  if (tags.length === 0) return;
+  const ins = db.prepare(
+    'INSERT OR IGNORE INTO document_tags (document_id, tag) VALUES (?, ?)'
+  );
+  for (const t of tags) {
+    ins.run(documentId, t);
+  }
+}
+
+export function logDocumentActivity(params: {
+  documentId: number;
+  companyId: number;
+  action: string;
+  summary: string;
+  details?: Record<string, unknown> | null;
+  isInternalOnly?: boolean;
+  actorRole: 'ADMIN' | 'CLIENT' | 'SYSTEM';
+  actorId: number | null;
+  actorLabel: string;
+}): void {
+  const db = getDb();
+  db.prepare(
+    `INSERT INTO document_activity_logs (
+      document_id, company_id, action, summary, details_json, is_internal_only,
+      actor_role, actor_id, actor_label
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    params.documentId,
+    params.companyId,
+    params.action,
+    params.summary,
+    params.details ? JSON.stringify(params.details) : null,
+    params.isInternalOnly ? 1 : 0,
+    params.actorRole,
+    params.actorId,
+    params.actorLabel
+  );
+}
+
+function getTagsMapForDocIds(docIds: number[]): Map<number, string[]> {
+  const map = new Map<number, string[]>();
+  if (docIds.length === 0) return map;
+  const db = getDb();
+  const placeholders = docIds.map(() => '?').join(', ');
+  const rows = db
+    .prepare(
+      `SELECT document_id, tag FROM document_tags
+       WHERE document_id IN (${placeholders})
+       ORDER BY id ASC`
+    )
+    .all(...docIds) as Array<{ document_id: number; tag: string }>;
+  for (const r of rows) {
+    const arr = map.get(r.document_id) || [];
+    arr.push(r.tag);
+    map.set(r.document_id, arr);
+  }
+  return map;
+}
+
+function mapDocumentRow(
+  row: any,
+  tags: string[],
+  includeInternalNotes: boolean
+): DocumentDto {
+  const dto: DocumentDto = {
     id: row.id,
     companyId: row.company_id,
     companyName: row.company_name,
@@ -192,12 +342,60 @@ function mapDocumentRow(row: {
     mimeType: row.mime_type,
     fileSize: row.file_size,
     uploadedByAdminId: row.uploaded_by_admin_id,
-    uploadedByRole: row.uploaded_by_role === 'CLIENT' ? 'CLIENT' : 'ADMIN',
-    uploadedByCompanyId: row.uploaded_by_company_id ?? null,
+    folderId: row.folder_id ?? null,
+    folderPath: buildFolderPathLabel(row.folder_id ?? null, row.company_id),
+    year: row.year ?? null,
+    month: row.month ?? null,
+    accountingPeriod: row.accounting_period ?? null,
+    taxDeadlineId: row.tax_deadline_id ?? null,
+    taxDeadlineTitle: row.tax_deadline_title ?? null,
+    invoiceId: row.invoice_id ?? null,
+    invoiceReference: row.invoice_reference ?? null,
+    sourceOrigin: row.source_origin === 'CLIENT' ? 'CLIENT' : 'ADMIN',
+    documentStatus: (row.document_status || 'Validé') as DocumentLifecycleStatus,
+    clientComment: row.client_comment ?? null,
+    tags,
+    isArchived: row.is_archived === 1,
+    archivedAt: row.archived_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+
+  if (includeInternalNotes) {
+    dto.internalNotes = row.internal_notes ?? null;
+  }
+
+  return dto;
 }
+
+const BASE_DOCUMENT_SELECT = `
+  SELECT d.id, d.company_id, c.company_name, c.if_number, d.title, d.category,
+         d.description, d.original_filename, d.mime_type, d.file_size,
+         d.uploaded_by_admin_id, d.folder_id, d.year, d.month, d.accounting_period,
+         d.tax_deadline_id, td.title as tax_deadline_title,
+         d.invoice_id, inv.reference as invoice_reference,
+         d.source_origin, d.document_status, d.client_comment, d.internal_notes,
+         d.is_archived, d.archived_at, d.created_at, d.updated_at
+  FROM documents d
+  INNER JOIN companies c ON c.id = d.company_id
+  LEFT JOIN tax_deadlines td ON td.id = d.tax_deadline_id
+  LEFT JOIN invoices inv ON inv.id = d.invoice_id
+`;
+
+export function fetchDocumentDtoById(
+  documentId: number,
+  includeInternalNotes: boolean
+): DocumentDto | null {
+  const db = getDb();
+  const row = db
+    .prepare(`${BASE_DOCUMENT_SELECT} WHERE d.id = ?`)
+    .get(documentId) as any;
+  if (!row) return null;
+  const tagsMap = getTagsMapForDocIds([documentId]);
+  return mapDocumentRow(row, tagsMap.get(documentId) || [], includeInternalNotes);
+}
+
+// ================= PHASE 3 COMPAT CATEGORIES =================
 
 export function listDocumentCategories(): Array<{
   id: number;
@@ -253,6 +451,12 @@ export function createDocumentCategory(params: {
 
   const id = Number(res.lastInsertRowid);
 
+  // Sync into Phase 8 ged_categories non-destructively
+  db.prepare(
+    `INSERT OR IGNORE INTO ged_categories (parent_id, name, sort_order, is_default, is_active)
+     VALUES (NULL, ?, 60, 0, 1)`
+  ).run(cleanName);
+
   recordAuditLog({
     actorRole: 'ADMIN',
     actorId: params.actorId,
@@ -267,8 +471,11 @@ export function createDocumentCategory(params: {
   return { id, name: cleanName, isDefault: false };
 }
 
-export function listAdminDocuments(
-  params: ListDocumentsParams
+// ================= LISTING & ADVANCED SEARCH =================
+
+function queryDocuments(
+  params: ListDocumentsParams,
+  includeInternalNotes: boolean
 ): ListDocumentsResult {
   const db = getDb();
   const page = Math.max(1, Math.floor(params.page || 1));
@@ -288,6 +495,49 @@ export function listAdminDocuments(
     sqlParams.push(params.category);
   }
 
+  if (params.folderId && params.folderId > 0) {
+    where.push('d.folder_id = ?');
+    sqlParams.push(params.folderId);
+  }
+
+  if (params.year && params.year >= 1990 && params.year <= 2100) {
+    where.push('d.year = ?');
+    sqlParams.push(params.year);
+  }
+
+  if (params.month && params.month >= 1 && params.month <= 12) {
+    where.push('d.month = ?');
+    sqlParams.push(params.month);
+  }
+
+  if (params.accountingPeriod && params.accountingPeriod.trim()) {
+    where.push("COALESCE(d.accounting_period, '') LIKE ?");
+    sqlParams.push(`%${params.accountingPeriod.trim()}%`);
+  }
+
+  if (params.status && params.status !== 'ALL') {
+    where.push('d.document_status = ?');
+    sqlParams.push(params.status);
+  }
+
+  if (params.sourceOrigin && params.sourceOrigin !== 'ALL') {
+    where.push('d.source_origin = ?');
+    sqlParams.push(params.sourceOrigin);
+  }
+
+  if (params.archived === 'ARCHIVED') {
+    where.push('d.is_archived = 1');
+  } else if (params.archived === 'ACTIVE') {
+    where.push('d.is_archived = 0');
+  }
+
+  if (params.tag && params.tag.trim()) {
+    where.push(
+      `EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id AND lower(dt.tag) LIKE lower(?))`
+    );
+    sqlParams.push(`%${params.tag.trim()}%`);
+  }
+
   if (params.dateFrom) {
     where.push('date(d.created_at) >= date(?)');
     sqlParams.push(params.dateFrom);
@@ -302,9 +552,23 @@ export function listAdminDocuments(
   if (search) {
     const pattern = `%${search}%`;
     where.push(
-      `(d.title LIKE ? OR COALESCE(d.description, '') LIKE ? OR d.original_filename LIKE ? OR c.company_name LIKE ? OR c.if_number LIKE ?)`
+      `(d.title LIKE ?
+        OR COALESCE(d.description, '') LIKE ?
+        OR COALESCE(d.accounting_period, '') LIKE ?
+        OR d.original_filename LIKE ?
+        OR c.company_name LIKE ?
+        OR c.if_number LIKE ?
+        OR EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id AND lower(dt.tag) LIKE lower(?)))`
     );
-    sqlParams.push(pattern, pattern, pattern, pattern, pattern);
+    sqlParams.push(
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern
+    );
   }
 
   const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
@@ -320,12 +584,7 @@ export function listAdminDocuments(
 
   const rows = db
     .prepare(
-      `SELECT d.id, d.company_id, c.company_name, c.if_number, d.title, d.category,
-              d.description, d.original_filename, d.mime_type, d.file_size,
-              d.uploaded_by_admin_id, d.uploaded_by_role, d.uploaded_by_company_id,
-              d.created_at, d.updated_at
-       FROM documents d
-       INNER JOIN companies c ON c.id = d.company_id
+      `${BASE_DOCUMENT_SELECT}
        ${whereSql}
        ORDER BY d.created_at DESC, d.id DESC
        LIMIT ? OFFSET ?`
@@ -333,9 +592,12 @@ export function listAdminDocuments(
     .all(...sqlParams, pageSize, offset) as Array<any>;
 
   const total = totalRow.total ?? 0;
+  const tagsMap = getTagsMapForDocIds(rows.map((r) => r.id));
 
   return {
-    items: rows.map(mapDocumentRow),
+    items: rows.map((r) =>
+      mapDocumentRow(r, tagsMap.get(r.id) || [], includeInternalNotes)
+    ),
     total,
     page,
     pageSize,
@@ -343,30 +605,134 @@ export function listAdminDocuments(
   };
 }
 
+export function listAdminDocuments(
+  params: ListDocumentsParams
+): ListDocumentsResult {
+  return queryDocuments(params, true);
+}
+
 export function listClientDocuments(
   companyId: number,
   params: Omit<ListDocumentsParams, 'companyId'>
 ): ListDocumentsResult {
-  return listAdminDocuments({
-    ...params,
-    companyId,
-  });
+  return queryDocuments(
+    {
+      ...params,
+      companyId,
+      archived: params.archived || 'ACTIVE',
+    },
+    false
+  );
 }
+
+export function getAdminDocumentById(documentId: number): DocumentDto {
+  const doc = fetchDocumentDtoById(documentId, true);
+  if (!doc) {
+    throw new DocumentServiceError('Document introuvable.', 404);
+  }
+  return doc;
+}
+
+export function getClientDocumentById(
+  companyId: number,
+  documentId: number
+): DocumentDto {
+  const doc = fetchDocumentDtoById(documentId, false);
+  if (!doc) {
+    throw new DocumentServiceError('Document introuvable.', 404);
+  }
+  if (doc.companyId !== companyId) {
+    throw new DocumentServiceError(
+      'Accès refusé : ce document appartient à une autre entreprise.',
+      403
+    );
+  }
+  return doc;
+}
+
+// ================= VALIDATION HELPERS FOR LINKS =================
+
+function assertValidLinks(params: {
+  companyId: number;
+  folderId?: number | null;
+  taxDeadlineId?: number | null;
+  invoiceId?: number | null;
+}): void {
+  const db = getDb();
+  if (params.folderId) {
+    const folder = db
+      .prepare('SELECT id, company_id FROM document_folders WHERE id = ?')
+      .get(params.folderId) as { id: number; company_id: number } | undefined;
+    if (!folder || folder.company_id !== params.companyId) {
+      throw new DocumentServiceError(
+        'Le dossier sélectionné n’appartient pas à cette entreprise.',
+        400
+      );
+    }
+  }
+  if (params.taxDeadlineId) {
+    const dl = db
+      .prepare(
+        `SELECT id, company_id, is_global FROM tax_deadlines WHERE id = ?`
+      )
+      .get(params.taxDeadlineId) as
+      | { id: number; company_id: number | null; is_global: number }
+      | undefined;
+    if (!dl) {
+      throw new DocumentServiceError('Échéance fiscale associée introuvable.', 404);
+    }
+    if (!dl.is_global && dl.company_id !== params.companyId) {
+      const linked = db
+        .prepare(
+          'SELECT 1 FROM tax_deadline_companies WHERE deadline_id = ? AND company_id = ?'
+        )
+        .get(params.taxDeadlineId, params.companyId);
+      if (!linked) {
+        throw new DocumentServiceError(
+          'Cette échéance fiscale ne concerne pas l’entreprise sélectionnée.',
+          400
+        );
+      }
+    }
+  }
+  if (params.invoiceId) {
+    const inv = db
+      .prepare('SELECT id, company_id FROM invoices WHERE id = ?')
+      .get(params.invoiceId) as { id: number; company_id: number } | undefined;
+    if (!inv) {
+      throw new DocumentServiceError('Facture associée introuvable.', 404);
+    }
+    if (inv.company_id !== params.companyId) {
+      throw new DocumentServiceError(
+        'Cette facture n’appartient pas à l’entreprise sélectionnée.',
+        400
+      );
+    }
+  }
+}
+
+// ================= UPLOAD / UPDATE / RENAME / MOVE / ARCHIVE =================
 
 export function uploadDocument(params: {
   companyId: number;
   title: string;
   category: string;
   description?: string | null;
+  folderId?: number | null;
+  year?: number | null;
+  month?: number | null;
+  accountingPeriod?: string | null;
+  taxDeadlineId?: number | null;
+  invoiceId?: number | null;
+  tags?: string[] | string | null;
+  clientComment?: string | null;
+  internalNotes?: string | null;
   file: { originalname: string; mimetype: string; buffer: Buffer };
-  uploaderRole?: 'ADMIN' | 'CLIENT';
   actorId: number | null;
   actorLabel: string;
   ipAddress: string | null;
 }): DocumentDto {
   const db = getDb();
-  const uploaderRole: 'ADMIN' | 'CLIENT' =
-    params.uploaderRole === 'CLIENT' ? 'CLIENT' : 'ADMIN';
 
   const company = db
     .prepare(
@@ -380,12 +746,12 @@ export function uploadDocument(params: {
     throw new DocumentServiceError('Entreprise cible introuvable.', 404);
   }
 
-  if (uploaderRole === 'CLIENT' && company.is_archived === 1) {
-    throw new DocumentServiceError(
-      'Compte entreprise archivé. Téléversement impossible.',
-      403
-    );
-  }
+  assertValidLinks({
+    companyId: params.companyId,
+    folderId: params.folderId ?? null,
+    taxDeadlineId: params.taxDeadlineId ?? null,
+    invoiceId: params.invoiceId ?? null,
+  });
 
   const inspected = validateAndInspectUpload(params.file);
   const storedFilename = `${crypto.randomUUID()}${inspected.canonicalExt}`;
@@ -400,19 +766,46 @@ export function uploadDocument(params: {
       ? params.description.trim()
       : null;
 
+  const now = new Date();
+  const targetYear =
+    params.year && params.year >= 2000 && params.year <= 2100
+      ? Math.floor(params.year)
+      : now.getUTCFullYear();
+  const targetMonth =
+    params.month && params.month >= 1 && params.month <= 12
+      ? Math.floor(params.month)
+      : now.getUTCMonth() + 1;
+  const cleanTags = normalizeTags(params.tags);
+
   try {
     const docId = db.transaction(() => {
       db.prepare(
         `INSERT OR IGNORE INTO document_categories (name, is_default) VALUES (?, 0)`
       ).run(cleanCategory);
 
+      db.prepare(
+        `INSERT OR IGNORE INTO ged_categories (parent_id, name, sort_order, is_default, is_active)
+         VALUES (NULL, ?, 60, 0, 1)`
+      ).run(cleanCategory);
+
+      const resolvedFolderId =
+        params.folderId ??
+        resolveOrCreateAutoFolderForDocument({
+          companyId: params.companyId,
+          year: targetYear,
+          month: targetMonth,
+          category: cleanCategory,
+          actorId: params.actorId,
+        });
+
       const res = db
         .prepare(
           `INSERT INTO documents (
             company_id, title, category, description, original_filename,
-            stored_filename, mime_type, file_size,
-            uploaded_by_admin_id, uploaded_by_role, uploaded_by_company_id
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            stored_filename, mime_type, file_size, uploaded_by_admin_id,
+            folder_id, year, month, accounting_period, tax_deadline_id, invoice_id,
+            source_origin, document_status, client_comment, internal_notes, is_archived
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ADMIN', 'Validé', ?, ?, 0)`
         )
         .run(
           params.companyId,
@@ -423,57 +816,44 @@ export function uploadDocument(params: {
           storedFilename,
           inspected.canonicalMime,
           params.file.buffer.length,
-          uploaderRole === 'ADMIN' ? params.actorId : null,
-          uploaderRole,
-          uploaderRole === 'CLIENT' ? params.companyId : null
+          params.actorId,
+          resolvedFolderId,
+          targetYear,
+          targetMonth,
+          params.accountingPeriod?.trim() || null,
+          params.taxDeadlineId ?? null,
+          params.invoiceId ?? null,
+          params.clientComment?.trim() || null,
+          params.internalNotes?.trim() || null
         );
 
-      const insertedId = Number(res.lastInsertRowid);
+      const id = Number(res.lastInsertRowid);
+      syncDocumentTags(id, cleanTags);
 
-      if (uploaderRole === 'CLIENT') {
-        createNotification({
-          recipientRole: 'ADMIN',
-          companyId: params.companyId,
-          eventType: 'DOCUMENT_UPLOADED',
-          entityType: 'DOCUMENT',
-          entityId: insertedId,
-          severity: 'INFO',
-          title: `Document client déposé : ${cleanTitle}`,
-          message: `${company.company_name} a déposé le document « ${cleanTitle} » (${cleanCategory}).`,
-        });
+      logDocumentActivity({
+        documentId: id,
+        companyId: params.companyId,
+        action: 'UPLOAD',
+        summary: `Ajout du document « ${cleanTitle} » (${cleanCategory})`,
+        details: {
+          year: targetYear,
+          month: targetMonth,
+          folderId: resolvedFolderId,
+          tags: cleanTags,
+        },
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+      });
 
-        createNotification({
-          recipientRole: 'CLIENT',
-          companyId: params.companyId,
-          eventType: 'DOCUMENT_UPLOADED',
-          entityType: 'DOCUMENT',
-          entityId: insertedId,
-          severity: 'INFO',
-          title: `Document transmis : ${cleanTitle}`,
-          message: `Votre document « ${cleanTitle} » (${cleanCategory}) a bien été enregistré et transmis au cabinet.`,
-        });
-      } else {
-        createNotification({
-          recipientRole: 'CLIENT',
-          companyId: params.companyId,
-          eventType: 'DOCUMENT_UPLOADED',
-          entityType: 'DOCUMENT',
-          entityId: insertedId,
-          severity: 'INFO',
-          title: `Nouveau document disponible : ${cleanTitle}`,
-          message: `Le cabinet a mis à disposition le document « ${cleanTitle} » (${cleanCategory}).`,
-        });
-      }
-
-      return insertedId;
+      return id;
     })();
 
     recordAuditLog({
-      actorRole: uploaderRole,
-      actorId: uploaderRole === 'ADMIN' ? params.actorId : params.companyId,
+      actorRole: 'ADMIN',
+      actorId: params.actorId,
       actorLabel: params.actorLabel,
-      action:
-        uploaderRole === 'CLIENT' ? 'CLIENT_DOCUMENT_UPLOAD' : 'DOCUMENT_UPLOAD',
+      action: 'DOCUMENT_UPLOAD',
       targetType: 'company',
       targetId: params.companyId,
       details: {
@@ -482,24 +862,11 @@ export function uploadDocument(params: {
         category: cleanCategory,
         mimeType: inspected.canonicalMime,
         fileSize: params.file.buffer.length,
-        uploadedByRole: uploaderRole,
       },
       ipAddress: params.ipAddress,
     });
 
-    const row = db
-      .prepare(
-        `SELECT d.id, d.company_id, c.company_name, c.if_number, d.title, d.category,
-                d.description, d.original_filename, d.mime_type, d.file_size,
-                d.uploaded_by_admin_id, d.uploaded_by_role, d.uploaded_by_company_id,
-                d.created_at, d.updated_at
-         FROM documents d
-         INNER JOIN companies c ON c.id = d.company_id
-         WHERE d.id = ?`
-      )
-      .get(docId) as any;
-
-    return mapDocumentRow(row);
+    return fetchDocumentDtoById(docId, true)!;
   } catch (err) {
     if (fs.existsSync(targetPath)) {
       fs.unlinkSync(targetPath);
@@ -508,28 +875,21 @@ export function uploadDocument(params: {
   }
 }
 
-export function uploadClientDocument(params: {
-  companyId: number;
-  title: string;
-  category: string;
-  description?: string | null;
-  file: { originalname: string; mimetype: string; buffer: Buffer };
-  actorLabel: string;
-  ipAddress: string | null;
-}): DocumentDto {
-  return uploadDocument({
-    ...params,
-    uploaderRole: 'CLIENT',
-    actorId: null,
-  });
-}
-
 export function updateDocumentMetadata(params: {
   documentId: number;
   title: string;
   category: string;
   description?: string | null;
   companyId: number;
+  folderId?: number | null;
+  year?: number | null;
+  month?: number | null;
+  accountingPeriod?: string | null;
+  taxDeadlineId?: number | null;
+  invoiceId?: number | null;
+  tags?: string[] | string | null;
+  clientComment?: string | null;
+  internalNotes?: string | null;
   actorId: number | null;
   actorLabel: string;
   ipAddress: string | null;
@@ -537,8 +897,8 @@ export function updateDocumentMetadata(params: {
   const db = getDb();
 
   const existing = db
-    .prepare('SELECT id, company_id FROM documents WHERE id = ?')
-    .get(params.documentId) as { id: number; company_id: number } | undefined;
+    .prepare('SELECT * FROM documents WHERE id = ?')
+    .get(params.documentId) as any;
 
   if (!existing) {
     throw new DocumentServiceError('Document introuvable.', 404);
@@ -552,6 +912,14 @@ export function updateDocumentMetadata(params: {
     throw new DocumentServiceError('Entreprise cible introuvable.', 404);
   }
 
+  assertValidLinks({
+    companyId: params.companyId,
+    folderId: params.folderId !== undefined ? params.folderId : null,
+    taxDeadlineId:
+      params.taxDeadlineId !== undefined ? params.taxDeadlineId : null,
+    invoiceId: params.invoiceId !== undefined ? params.invoiceId : null,
+  });
+
   const cleanCategory = params.category.trim();
   const cleanTitle = params.title.trim();
   const cleanDesc =
@@ -559,9 +927,54 @@ export function updateDocumentMetadata(params: {
       ? params.description.trim()
       : null;
 
+  const nextYear =
+    params.year !== undefined
+      ? params.year
+      : existing.year;
+  const nextMonth =
+    params.month !== undefined
+      ? params.month
+      : existing.month;
+
+  let nextFolderId = existing.folder_id as number | null;
+  if (params.folderId !== undefined) {
+    nextFolderId = params.folderId;
+  } else if (params.companyId !== existing.company_id) {
+    nextFolderId = resolveOrCreateAutoFolderForDocument({
+      companyId: params.companyId,
+      year: nextYear || new Date().getUTCFullYear(),
+      month: nextMonth,
+      category: cleanCategory,
+      actorId: params.actorId,
+    });
+  }
+
+  const nextAccountingPeriod =
+    params.accountingPeriod !== undefined
+      ? params.accountingPeriod?.trim() || null
+      : existing.accounting_period;
+  const nextDeadlineId =
+    params.taxDeadlineId !== undefined
+      ? params.taxDeadlineId
+      : existing.tax_deadline_id;
+  const nextInvoiceId =
+    params.invoiceId !== undefined ? params.invoiceId : existing.invoice_id;
+  const nextClientComment =
+    params.clientComment !== undefined
+      ? params.clientComment?.trim() || null
+      : existing.client_comment;
+  const nextInternalNotes =
+    params.internalNotes !== undefined
+      ? params.internalNotes?.trim() || null
+      : existing.internal_notes;
+
   db.transaction(() => {
     db.prepare(
       `INSERT OR IGNORE INTO document_categories (name, is_default) VALUES (?, 0)`
+    ).run(cleanCategory);
+    db.prepare(
+      `INSERT OR IGNORE INTO ged_categories (parent_id, name, sort_order, is_default, is_active)
+       VALUES (NULL, ?, 60, 0, 1)`
     ).run(cleanCategory);
 
     db.prepare(
@@ -570,6 +983,14 @@ export function updateDocumentMetadata(params: {
            title = ?,
            category = ?,
            description = ?,
+           folder_id = ?,
+           year = ?,
+           month = ?,
+           accounting_period = ?,
+           tax_deadline_id = ?,
+           invoice_id = ?,
+           client_comment = ?,
+           internal_notes = ?,
            updated_at = datetime('now')
        WHERE id = ?`
     ).run(
@@ -577,8 +998,39 @@ export function updateDocumentMetadata(params: {
       cleanTitle,
       cleanCategory,
       cleanDesc,
+      nextFolderId,
+      nextYear,
+      nextMonth,
+      nextAccountingPeriod,
+      nextDeadlineId,
+      nextInvoiceId,
+      nextClientComment,
+      nextInternalNotes,
       params.documentId
     );
+
+    if (params.tags !== undefined) {
+      syncDocumentTags(params.documentId, normalizeTags(params.tags));
+    }
+
+    logDocumentActivity({
+      documentId: params.documentId,
+      companyId: params.companyId,
+      action: 'METADATA_UPDATE',
+      summary: `Mise à jour des métadonnées (« ${cleanTitle} » · ${cleanCategory})`,
+      details: {
+        title: cleanTitle,
+        category: cleanCategory,
+        year: nextYear,
+        month: nextMonth,
+        accountingPeriod: nextAccountingPeriod,
+        taxDeadlineId: nextDeadlineId,
+        invoiceId: nextInvoiceId,
+      },
+      actorRole: 'ADMIN',
+      actorId: params.actorId,
+      actorLabel: params.actorLabel,
+    });
   })();
 
   recordAuditLog({
@@ -588,23 +1040,294 @@ export function updateDocumentMetadata(params: {
     action: 'DOCUMENT_UPDATE',
     targetType: 'company',
     targetId: params.companyId,
-    details: { documentId: params.documentId, title: cleanTitle, category: cleanCategory },
+    details: {
+      documentId: params.documentId,
+      title: cleanTitle,
+      category: cleanCategory,
+    },
     ipAddress: params.ipAddress,
   });
 
-  const row = db
-    .prepare(
-      `SELECT d.id, d.company_id, c.company_name, c.if_number, d.title, d.category,
-              d.description, d.original_filename, d.mime_type, d.file_size,
-              d.uploaded_by_admin_id, d.uploaded_by_role, d.uploaded_by_company_id,
-              d.created_at, d.updated_at
-       FROM documents d
-       INNER JOIN companies c ON c.id = d.company_id
-       WHERE d.id = ?`
-    )
-    .get(params.documentId) as any;
+  return fetchDocumentDtoById(params.documentId, true)!;
+}
 
-  return mapDocumentRow(row);
+export function renameDocument(params: {
+  documentId: number;
+  title: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): DocumentDto {
+  const db = getDb();
+  const existing = db
+    .prepare('SELECT id, company_id, title FROM documents WHERE id = ?')
+    .get(params.documentId) as
+    | { id: number; company_id: number; title: string }
+    | undefined;
+  if (!existing) {
+    throw new DocumentServiceError('Document introuvable.', 404);
+  }
+  const cleanTitle = params.title.trim();
+  if (cleanTitle.length < 2 || cleanTitle.length > 180) {
+    throw new DocumentServiceError(
+      'Le titre du document doit contenir entre 2 et 180 caractères.',
+      400
+    );
+  }
+
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE documents SET title = ?, updated_at = datetime('now') WHERE id = ?`
+    ).run(cleanTitle, params.documentId);
+
+    logDocumentActivity({
+      documentId: params.documentId,
+      companyId: existing.company_id,
+      action: 'RENAME',
+      summary: `Document renommé de « ${existing.title} » vers « ${cleanTitle} »`,
+      details: { previousTitle: existing.title, newTitle: cleanTitle },
+      actorRole: 'ADMIN',
+      actorId: params.actorId,
+      actorLabel: params.actorLabel,
+    });
+  })();
+
+  recordAuditLog({
+    actorRole: 'ADMIN',
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    action: 'DOCUMENT_RENAME',
+    targetType: 'document',
+    targetId: params.documentId,
+    details: { previousTitle: existing.title, newTitle: cleanTitle },
+    ipAddress: params.ipAddress,
+  });
+
+  return fetchDocumentDtoById(params.documentId, true)!;
+}
+
+export function moveDocument(params: {
+  documentId: number;
+  folderId?: number | null;
+  category?: string;
+  year?: number | null;
+  month?: number | null;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): DocumentDto {
+  const db = getDb();
+  const existing = db
+    .prepare('SELECT * FROM documents WHERE id = ?')
+    .get(params.documentId) as any;
+  if (!existing) {
+    throw new DocumentServiceError('Document introuvable.', 404);
+  }
+
+  let targetFolderId =
+    params.folderId !== undefined ? params.folderId : existing.folder_id;
+  let targetYear = params.year !== undefined ? params.year : existing.year;
+  let targetMonth = params.month !== undefined ? params.month : existing.month;
+  let targetCategory = params.category?.trim() || existing.category;
+
+  if (targetFolderId) {
+    const folder = db
+      .prepare('SELECT * FROM document_folders WHERE id = ?')
+      .get(targetFolderId) as any;
+    if (!folder || folder.company_id !== existing.company_id) {
+      throw new DocumentServiceError(
+        'Le dossier de destination n’appartient pas à cette entreprise.',
+        400
+      );
+    }
+    if (folder.year && params.year === undefined) targetYear = folder.year;
+    if (folder.month && params.month === undefined) targetMonth = folder.month;
+    if (folder.category_name && !params.category) {
+      targetCategory = folder.category_name;
+    }
+  } else if (params.folderId === null) {
+    targetFolderId = null;
+  }
+
+  db.transaction(() => {
+    db.prepare(
+      `INSERT OR IGNORE INTO document_categories (name, is_default) VALUES (?, 0)`
+    ).run(targetCategory);
+    db.prepare(
+      `INSERT OR IGNORE INTO ged_categories (parent_id, name, sort_order, is_default, is_active)
+       VALUES (NULL, ?, 60, 0, 1)`
+    ).run(targetCategory);
+
+    db.prepare(
+      `UPDATE documents
+       SET folder_id = ?, category = ?, year = ?, month = ?, updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(
+      targetFolderId,
+      targetCategory,
+      targetYear,
+      targetMonth,
+      params.documentId
+    );
+
+    logDocumentActivity({
+      documentId: params.documentId,
+      companyId: existing.company_id,
+      action: 'MOVE',
+      summary: `Classement / déplacement vers ${targetCategory}${targetYear ? ` (${targetYear})` : ''}`,
+      details: {
+        previousFolderId: existing.folder_id,
+        newFolderId: targetFolderId,
+        category: targetCategory,
+        year: targetYear,
+        month: targetMonth,
+      },
+      actorRole: 'ADMIN',
+      actorId: params.actorId,
+      actorLabel: params.actorLabel,
+    });
+  })();
+
+  recordAuditLog({
+    actorRole: 'ADMIN',
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    action: 'DOCUMENT_MOVE',
+    targetType: 'document',
+    targetId: params.documentId,
+    details: {
+      folderId: targetFolderId,
+      category: targetCategory,
+      year: targetYear,
+      month: targetMonth,
+    },
+    ipAddress: params.ipAddress,
+  });
+
+  return fetchDocumentDtoById(params.documentId, true)!;
+}
+
+export function setDocumentArchived(params: {
+  documentId: number;
+  archived: boolean;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): DocumentDto {
+  const db = getDb();
+  const existing = db
+    .prepare('SELECT id, company_id, title, is_archived FROM documents WHERE id = ?')
+    .get(params.documentId) as
+    | { id: number; company_id: number; title: string; is_archived: number }
+    | undefined;
+  if (!existing) {
+    throw new DocumentServiceError('Document introuvable.', 404);
+  }
+
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE documents
+       SET is_archived = ?,
+           archived_at = CASE WHEN ? = 1 THEN datetime('now') ELSE NULL END,
+           archived_by_admin_id = CASE WHEN ? = 1 THEN ? ELSE NULL END,
+           updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(
+      params.archived ? 1 : 0,
+      params.archived ? 1 : 0,
+      params.archived ? 1 : 0,
+      params.actorId,
+      params.documentId
+    );
+
+    logDocumentActivity({
+      documentId: params.documentId,
+      companyId: existing.company_id,
+      action: params.archived ? 'ARCHIVE' : 'RESTORE',
+      summary: params.archived
+        ? `Document « ${existing.title} » archivé`
+        : `Document « ${existing.title} » restauré`,
+      actorRole: 'ADMIN',
+      actorId: params.actorId,
+      actorLabel: params.actorLabel,
+    });
+  })();
+
+  recordAuditLog({
+    actorRole: 'ADMIN',
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    action: params.archived ? 'DOCUMENT_ARCHIVE' : 'DOCUMENT_RESTORE',
+    targetType: 'document',
+    targetId: params.documentId,
+    details: { title: existing.title },
+    ipAddress: params.ipAddress,
+  });
+
+  return fetchDocumentDtoById(params.documentId, true)!;
+}
+
+export function listDocumentActivityHistory(
+  documentId: number,
+  options?: { isClient?: boolean; companyId?: number }
+): DocumentActivityLogDto[] {
+  const db = getDb();
+  const doc = db
+    .prepare('SELECT id, company_id FROM documents WHERE id = ?')
+    .get(documentId) as { id: number; company_id: number } | undefined;
+
+  if (!doc) {
+    throw new DocumentServiceError('Document introuvable.', 404);
+  }
+  if (options?.isClient && doc.company_id !== options.companyId) {
+    throw new DocumentServiceError(
+      'Accès refusé : ce document appartient à une autre entreprise.',
+      403
+    );
+  }
+
+  const filterInternal = options?.isClient ? 'AND is_internal_only = 0' : '';
+  const rows = db
+    .prepare(
+      `SELECT id, document_id, company_id, action, summary, details_json,
+              actor_role, actor_label, created_at
+       FROM document_activity_logs
+       WHERE document_id = ? ${filterInternal}
+       ORDER BY id DESC`
+    )
+    .all(documentId) as Array<{
+    id: number;
+    document_id: number;
+    company_id: number;
+    action: string;
+    summary: string;
+    details_json: string | null;
+    actor_role: string;
+    actor_label: string;
+    created_at: string;
+  }>;
+
+  return rows.map((r) => {
+    let details: Record<string, unknown> | null = null;
+    if (r.details_json) {
+      try {
+        details = JSON.parse(r.details_json) as Record<string, unknown>;
+      } catch {
+        details = null;
+      }
+    }
+    return {
+      id: r.id,
+      documentId: r.document_id,
+      companyId: r.company_id,
+      action: r.action,
+      summary: r.summary,
+      details,
+      actorRole: r.actor_role,
+      actorLabel: r.actor_label,
+      createdAt: r.created_at,
+    };
+  });
 }
 
 export function deleteDocument(params: {
@@ -653,9 +1376,80 @@ export function deleteDocument(params: {
   });
 }
 
+export function deleteClientDraftOrRejectedDocument(params: {
+  companyId: number;
+  documentId: number;
+  actorLabel: string;
+  ipAddress: string | null;
+}): void {
+  const db = getDb();
+  const existing = db
+    .prepare(
+      `SELECT id, company_id, title, stored_filename, source_origin, document_status
+       FROM documents WHERE id = ?`
+    )
+    .get(params.documentId) as
+    | {
+        id: number;
+        company_id: number;
+        title: string;
+        stored_filename: string;
+        source_origin: string;
+        document_status: string;
+      }
+    | undefined;
+
+  if (!existing) {
+    throw new DocumentServiceError('Document introuvable.', 404);
+  }
+  if (existing.company_id !== params.companyId) {
+    throw new DocumentServiceError(
+      'Accès refusé : ce document appartient à une autre entreprise.',
+      403
+    );
+  }
+  if (existing.source_origin !== 'CLIENT') {
+    throw new DocumentServiceError(
+      'Action interdite : vous ne pouvez pas supprimer un document déposé par le cabinet.',
+      403
+    );
+  }
+  if (existing.document_status === 'Validé') {
+    throw new DocumentServiceError(
+      'Action interdite : un document validé par le cabinet ne peut pas être supprimé sans autorisation.',
+      403
+    );
+  }
+
+  const safePath = resolveSafeDocumentPath(existing.stored_filename);
+
+  db.transaction(() => {
+    db.prepare('DELETE FROM documents WHERE id = ?').run(params.documentId);
+  })();
+
+  if (fs.existsSync(safePath)) {
+    fs.unlinkSync(safePath);
+  }
+
+  recordAuditLog({
+    actorRole: 'CLIENT',
+    actorId: params.companyId,
+    actorLabel: params.actorLabel,
+    action: 'CLIENT_DOCUMENT_DELETE',
+    targetType: 'company',
+    targetId: params.companyId,
+    details: { documentId: existing.id, title: existing.title },
+    ipAddress: params.ipAddress,
+  });
+}
+
 export function getDocumentForDownload(params: {
   documentId: number;
   requiredCompanyId?: number;
+  actorRole?: 'ADMIN' | 'CLIENT';
+  actorId?: number | null;
+  actorLabel?: string;
+  ipAddress?: string | null;
 }): {
   filePath: string;
   mimeType: string;

@@ -8,6 +8,9 @@ import { migration006TaxCalendar } from './006_tax_calendar.ts';
 import { migration007FinancialManagement } from './007_financial_management.ts';
 import { migration008QuotationToInvoice } from './008_quotation_to_invoice.ts';
 import { migration009ClientPortalInteractive } from './009_client_portal_interactive.ts';
+import { migration010DocumentManagement } from './008_document_management.ts';
+import { migration011LegalDossierGoogleDrive } from './010_legal_dossier_google_drive.ts';
+import { migration012PaymentTrackingEnhancements } from './011_payment_tracking_enhancements.ts';
 
 const MIGRATIONS: Migration[] = [
   migration001Initial,
@@ -19,6 +22,9 @@ const MIGRATIONS: Migration[] = [
   migration007FinancialManagement,
   migration008QuotationToInvoice,
   migration009ClientPortalInteractive,
+  migration010DocumentManagement,
+  migration011LegalDossierGoogleDrive,
+  migration012PaymentTrackingEnhancements,
 ];
 
 export function runMigrations(db: Database.Database): void {

@@ -324,12 +324,21 @@ export async function generateInvoicePdfBuffer(
       ctx;
     const currency = finSettings.currencyDisplay === 'MAD' ? 'DH' : finSettings.currencyDisplay;
 
+    const paymentStatusLabel =
+      invoice.paymentStatus ||
+      (invoice.amountPaid >= invoice.totalTtc && invoice.totalTtc > 0
+        ? 'Payée'
+        : invoice.amountPaid > 0
+          ? 'Partiellement payée'
+          : 'Non payée');
+
     drawCabinetHeader(ctx, settings, finSettings, 'FACTURE', invoice.reference, [
       `Date d’émission : ${formatDateFr(invoice.issueDate)}`,
       invoice.dueDate
         ? `Échéance : ${formatDateFr(invoice.dueDate)}`
         : 'Échéance : À réception',
       `Statut : ${invoice.status}`,
+      `Règlement : ${paymentStatusLabel}`,
     ]);
 
     // Client box
@@ -611,10 +620,17 @@ export async function generateInvoicePdfBuffer(
         .fontSize(8)
         .fillColor(COLORS.slate700)
         .text(invoice.observations, margin, leftY, { width: leftWidth });
+      leftY += doc.heightOfString(invoice.observations, { width: leftWidth }) + 10;
     }
 
     // Summary box on right
-    const summaryRows: Array<{ label: string; value: string; bold?: boolean }> = [
+    const summaryRows: Array<{
+      label: string;
+      value: string;
+      bold?: boolean;
+      accent?: 'paid' | 'remaining' | 'status';
+      dividerBefore?: boolean;
+    }> = [
       { label: 'Total HT brut', value: formatMadPdf(invoice.subtotalHt, currency) },
     ];
     if (invoice.discountAmount > 0) {
@@ -635,15 +651,24 @@ export async function generateInvoicePdfBuffer(
       label: 'Total TTC',
       value: formatMadPdf(invoice.totalTtc, currency),
       bold: true,
+      dividerBefore: true,
     });
     summaryRows.push({
-      label: 'Montant payé',
+      label: 'Montant déjà payé',
       value: formatMadPdf(invoice.amountPaid, currency),
+      accent: 'paid',
     });
     summaryRows.push({
       label: 'Reste à payer',
       value: formatMadPdf(invoice.remainingBalance, currency),
       bold: true,
+      accent: 'remaining',
+    });
+    summaryRows.push({
+      label: 'Statut de règlement',
+      value: paymentStatusLabel,
+      bold: true,
+      accent: 'status',
     });
 
     const boxH = summaryRows.length * 19 + 14;
@@ -656,7 +681,7 @@ export async function generateInvoicePdfBuffer(
     let sy = y + 9;
     for (let idx = 0; idx < summaryRows.length; idx++) {
       const sr = summaryRows[idx];
-      if (sr.bold && idx === summaryRows.length - 3) {
+      if (sr.dividerBefore) {
         doc
           .moveTo(rightX + 8, sy - 3)
           .lineTo(rightX + rightW - 8, sy - 3)
@@ -664,20 +689,131 @@ export async function generateInvoicePdfBuffer(
           .strokeColor(COLORS.gold)
           .stroke();
       }
+      const valueColor =
+        sr.accent === 'paid' || (sr.accent === 'status' && paymentStatusLabel === 'Payée')
+          ? COLORS.emerald700
+          : sr.bold
+            ? COLORS.navy
+            : COLORS.slate900;
+
       doc
         .font(sr.bold ? FONT_BOLD : FONT_REGULAR)
-        .fontSize(sr.bold ? 9 : 8.2)
+        .fontSize(sr.bold ? 8.8 : 8.1)
         .fillColor(sr.bold ? COLORS.navy : COLORS.slate700)
-        .text(sr.label, rightX + 10, sy, { width: rightW / 2 });
+        .text(sr.label, rightX + 10, sy, { width: rightW * 0.54 });
       doc
         .font(sr.bold ? FONT_BOLD : FONT_MONO)
-        .fontSize(sr.bold ? 9 : 8.2)
-        .fillColor(sr.bold ? COLORS.navy : COLORS.slate900)
-        .text(sr.value, rightX + rightW / 2 - 4, sy, {
-          width: rightW / 2 - 6,
+        .fontSize(sr.bold ? 8.8 : 8.1)
+        .fillColor(valueColor)
+        .text(sr.value, rightX + rightW * 0.52, sy, {
+          width: rightW * 0.48 - 10,
           align: 'right',
         });
       sy += 19;
+    }
+
+    // Payment history section (active non-voided payments only; never internal Admin notes)
+    const activePayments = (invoice.payments || []).filter((p) => !p.isVoided);
+    if (activePayments.length > 0) {
+      let py = Math.max(leftY + 8, y + boxH + 18);
+      if (py + 64 > pageHeight - 70) {
+        doc.addPage();
+        py = 40;
+      }
+
+      doc
+        .font(FONT_BOLD)
+        .fontSize(9.5)
+        .fillColor(COLORS.navy)
+        .text('Historique des règlements reçus', margin, py);
+      py += 15;
+
+      const pColDate = 78;
+      const pColReceipt = 108;
+      const pColMethod = 120;
+      const pColRef = 112;
+      const pColAmount = contentWidth - pColDate - pColReceipt - pColMethod - pColRef;
+
+      const drawPaymentsHeader = (topY: number) => {
+        doc.rect(margin, topY, contentWidth, 20).fill(COLORS.navyMid);
+        doc
+          .font(FONT_BOLD)
+          .fontSize(7.6)
+          .fillColor(COLORS.white)
+          .text('Date', margin + 8, topY + 6, { width: pColDate - 8 })
+          .text('N° Reçu', margin + pColDate, topY + 6, { width: pColReceipt - 6 })
+          .text('Mode de paiement', margin + pColDate + pColReceipt, topY + 6, {
+            width: pColMethod - 6,
+          })
+          .text('Référence', margin + pColDate + pColReceipt + pColMethod, topY + 6, {
+            width: pColRef - 6,
+          })
+          .text(
+            'Montant',
+            margin + pColDate + pColReceipt + pColMethod + pColRef,
+            topY + 6,
+            { width: pColAmount - 8, align: 'right' }
+          );
+        return topY + 20;
+      };
+
+      py = drawPaymentsHeader(py);
+
+      const orderedPayments = [...activePayments].sort((a, b) =>
+        a.paymentDate.localeCompare(b.paymentDate) || a.id - b.id
+      );
+
+      for (let idx = 0; idx < orderedPayments.length; idx++) {
+        const pay = orderedPayments[idx];
+        const rowH = 20;
+        if (py + rowH > pageHeight - 65) {
+          doc.addPage();
+          py = drawPaymentsHeader(40);
+        }
+        if (idx % 2 === 1) {
+          doc.rect(margin, py, contentWidth, rowH).fill(COLORS.slate50);
+        }
+        doc
+          .font(FONT_MONO)
+          .fontSize(7.8)
+          .fillColor(COLORS.slate700)
+          .text(formatDateFr(pay.paymentDate), margin + 8, py + 6, {
+            width: pColDate - 8,
+          })
+          .fillColor(COLORS.navy)
+          .text(pay.receiptReference, margin + pColDate, py + 6, {
+            width: pColReceipt - 6,
+          })
+          .font(FONT_REGULAR)
+          .fillColor(COLORS.slate700)
+          .text(pay.paymentMethod, margin + pColDate + pColReceipt, py + 6, {
+            width: pColMethod - 6,
+          })
+          .font(FONT_MONO)
+          .text(
+            pay.paymentReference || '—',
+            margin + pColDate + pColReceipt + pColMethod,
+            py + 6,
+            { width: pColRef - 6 }
+          )
+          .font(FONT_BOLD)
+          .fillColor(COLORS.emerald700)
+          .text(
+            formatMadPdf(pay.amount, currency),
+            margin + pColDate + pColReceipt + pColMethod + pColRef,
+            py + 6,
+            { width: pColAmount - 8, align: 'right' }
+          );
+
+        doc
+          .moveTo(margin, py + rowH)
+          .lineTo(margin + contentWidth, py + rowH)
+          .lineWidth(0.5)
+          .strokeColor(COLORS.slate200)
+          .stroke();
+
+        py += rowH;
+      }
     }
 
     applyPageFooters(ctx, settings, finSettings, `Facture ${invoice.reference}`);
@@ -1011,14 +1147,17 @@ export async function generateClientStatementPdfBuffer(
     const activeInvoices = invoices.filter(
       (i) => i.status !== 'Brouillon' && i.status !== 'Annulée'
     );
-    const totalInvoiced = activeInvoices.reduce((s, i) => s + i.totalTtc, 0);
-    const totalPaid = payments
-      .filter((p) => !p.isVoided)
-      .reduce((s, p) => s + p.amount, 0);
-    const totalRemaining = activeInvoices.reduce(
-      (s, i) => s + i.remainingBalance,
-      0
-    );
+    const totalInvoiced =
+      activeInvoices.reduce((s, i) => s + Math.round(i.totalTtc * 100), 0) / 100;
+    const totalPaid =
+      payments
+        .filter((p) => !p.isVoided)
+        .reduce((s, p) => s + Math.round(p.amount * 100), 0) / 100;
+    const totalRemaining =
+      activeInvoices.reduce(
+        (s, i) => s + Math.round(i.remainingBalance * 100),
+        0
+      ) / 100;
 
     let y = 132;
     const cardW = (contentWidth - 20) / 3;

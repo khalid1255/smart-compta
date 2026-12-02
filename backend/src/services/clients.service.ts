@@ -81,6 +81,7 @@ export interface CompanyDetailsResult {
   company: AdminCompanyRecord;
   stats: {
     documentsCount: number;
+    legalDocumentsCount: number;
     deadlinesCount: number;
     quotationsCount: number;
     remindersCount: number;
@@ -358,6 +359,12 @@ export function getCompanyDetails(
   const docsCount = db
     .prepare('SELECT COUNT(*) as total FROM documents WHERE company_id = ?')
     .get(companyId) as { total: number };
+  const legalDocsCount = db
+    .prepare(
+      `SELECT COUNT(*) as total FROM legal_documents
+       WHERE company_id = ? AND is_archived = 0 AND is_deleted_on_drive = 0`
+    )
+    .get(companyId) as { total: number };
   const deadlinesCount = db
     .prepare('SELECT COUNT(*) as total FROM tax_deadlines WHERE company_id = ?')
     .get(companyId) as { total: number };
@@ -383,6 +390,7 @@ export function getCompanyDetails(
     company: mapCompanyRow(row),
     stats: {
       documentsCount: docsCount.total ?? 0,
+      legalDocumentsCount: legalDocsCount.total ?? 0,
       deadlinesCount: deadlinesCount.total ?? 0,
       quotationsCount: quotationsCount.total ?? 0,
       remindersCount: remindersCount.total ?? 0,

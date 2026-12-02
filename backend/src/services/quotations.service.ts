@@ -1030,9 +1030,8 @@ export function createQuotation(params: {
     createNotification({
       recipientRole: 'CLIENT',
       companyId: created.companyId,
-      eventType: 'QUOTATION_SENT',
-      entityType: 'QUOTATION',
-      entityId: created.id,
+      notificationType: 'QUOTATION_SENT',
+      eventKey: `QUOTATION:${created.id}:QUOTATION_SENT:CLIENT:CREATE`,
       severity: 'INFO',
       title: `Nouveau devis reçu : ${created.reference}`,
       message: `Votre cabinet vous a transmis le devis ${created.reference} d’un montant de ${created.totalTtc.toFixed(2)} MAD TTC.`,
@@ -1241,23 +1240,22 @@ export function changeQuotationStatus(params: {
       createNotification({
         recipientRole: 'CLIENT',
         companyId: existing.company_id,
-        eventType: 'QUOTATION_SENT',
-        entityType: 'QUOTATION',
-        entityId: existing.id,
+        notificationType: 'QUOTATION_SENT',
+        eventKey: `QUOTATION:${existing.id}:QUOTATION_SENT:CLIENT:STATUS`,
         severity: 'INFO',
         title: `Nouveau devis reçu : ${existing.reference}`,
         message: `Votre cabinet vous a transmis le devis ${existing.reference} d’un montant de ${Number(existing.total_ttc).toFixed(2)} MAD TTC.`,
       });
     } else if (params.status === 'Accepté' || params.status === 'Refusé') {
+      const notifType =
+        params.status === 'Accepté'
+          ? 'QUOTATION_ACCEPTED'
+          : 'QUOTATION_REJECTED';
       createNotification({
         recipientRole: 'CLIENT',
         companyId: existing.company_id,
-        eventType:
-          params.status === 'Accepté'
-            ? 'QUOTATION_ACCEPTED'
-            : 'QUOTATION_REJECTED',
-        entityType: 'QUOTATION',
-        entityId: existing.id,
+        notificationType: notifType,
+        eventKey: `QUOTATION:${existing.id}:${notifType}:CLIENT:STATUS`,
         severity: params.status === 'Accepté' ? 'INFO' : 'WARNING',
         title: `Devis ${existing.reference} ${params.status === 'Accepté' ? 'accepté' : 'refusé'}`,
         message: `Le statut de votre devis ${existing.reference} a été mis à jour : ${params.status}.`,
@@ -1342,7 +1340,9 @@ export function decideClientQuotation(params: {
     }
 
     const isAccepted = params.decision === 'Accepté';
-    const eventType = isAccepted ? 'QUOTATION_ACCEPTED' : 'QUOTATION_REJECTED';
+    const notificationType = isAccepted
+      ? 'QUOTATION_ACCEPTED'
+      : 'QUOTATION_REJECTED';
 
     recordAuditLog({
       actorRole: 'CLIENT',
@@ -1365,9 +1365,8 @@ export function decideClientQuotation(params: {
     createNotification({
       recipientRole: 'ADMIN',
       companyId: existing.company_id,
-      eventType,
-      entityType: 'QUOTATION',
-      entityId: existing.id,
+      notificationType,
+      eventKey: `QUOTATION:${existing.id}:${notificationType}:ADMIN:DECISION`,
       severity: isAccepted ? 'INFO' : 'WARNING',
       title: `Devis ${existing.reference} ${isAccepted ? 'accepté' : 'refusé'} par ${existing.company_name}`,
       message: `Le client ${existing.company_name} a ${isAccepted ? 'accepté' : 'refusé'} le devis ${existing.reference} (${Number(existing.total_ttc).toFixed(2)} MAD TTC).`,
@@ -1376,9 +1375,8 @@ export function decideClientQuotation(params: {
     createNotification({
       recipientRole: 'CLIENT',
       companyId: existing.company_id,
-      eventType,
-      entityType: 'QUOTATION',
-      entityId: existing.id,
+      notificationType,
+      eventKey: `QUOTATION:${existing.id}:${notificationType}:CLIENT:DECISION`,
       severity: 'INFO',
       title: `Décision enregistrée : Devis ${existing.reference}`,
       message: `Vous avez ${isAccepted ? 'accepté' : 'refusé'} le devis ${existing.reference}. Votre cabinet en a été notifié.`,

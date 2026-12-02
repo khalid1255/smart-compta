@@ -29,6 +29,11 @@ export interface AppConfig {
   maxUploadSizeBytes: number;
   geminiApiKey: string;
   geminiModel: string;
+  googleClientId: string;
+  googleClientSecret: string;
+  googleOauthRedirectUri: string;
+  googleDriveLegalRootFolderId: string;
+  driveTokenEncryptionKey: string;
 }
 
 let forcedFallbackDataDir: string | null = null;
@@ -268,6 +273,22 @@ export function getAppConfig(): AppConfig {
   const geminiModel =
     (process.env.GEMINI_MODEL || '').trim() || 'gemini-4-hydrogen';
 
+  const rawAppUrl = (process.env.APP_URL || '').trim();
+  const appUrl =
+    rawAppUrl === 'MY_APP_URL' ? '' : rawAppUrl.replace(/\/+$/, '');
+  const googleClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const googleClientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  const rawRedirectUri = (process.env.GOOGLE_OAUTH_REDIRECT_URI || '').trim();
+  const googleOauthRedirectUri =
+    rawRedirectUri ||
+    (appUrl ? `${appUrl}/api/admin/google-drive/oauth/callback` : '');
+  const googleDriveLegalRootFolderId = (
+    process.env.GOOGLE_DRIVE_LEGAL_ROOT_FOLDER_ID || ''
+  ).trim();
+  const driveTokenEncryptionKey = (
+    process.env.DRIVE_TOKEN_ENCRYPTION_KEY || ''
+  ).trim();
+
   const port =
     process.env.NGINX_PORT || process.env.NODE_ENV !== 'production'
       ? Number(process.env.DEFAULT_APP_PORT || 3000)
@@ -288,12 +309,17 @@ export function getAppConfig(): AppConfig {
     timezone: 'Africa/Casablanca',
     adminEmailEnv: (process.env.ADMIN_EMAIL || '').trim().toLowerCase(),
     adminPasswordEnv: process.env.ADMIN_PASSWORD || '',
-    appUrl: process.env.APP_URL || '',
+    appUrl,
     maxUploadSizeBytes: Number(
       process.env.MAX_UPLOAD_SIZE_BYTES || maxMb * 1024 * 1024
     ),
     geminiApiKey,
     geminiModel,
+    googleClientId,
+    googleClientSecret,
+    googleOauthRedirectUri,
+    googleDriveLegalRootFolderId,
+    driveTokenEncryptionKey,
   };
 }
 

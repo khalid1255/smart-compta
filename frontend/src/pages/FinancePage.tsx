@@ -107,6 +107,7 @@ export function FinancePage({
       )}
       {activeTab === 'payments' && (
         <PaymentsTab
+          companies={companies}
           initialInvoiceForPayment={quickPayInvoice}
           onClearInitialInvoice={() => setQuickPayInvoice(null)}
         />

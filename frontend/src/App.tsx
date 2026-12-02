@@ -5,18 +5,18 @@ import { Layout, type NavItem } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { ClientsPage } from './pages/ClientsPage';
-import { DocumentsPage } from './pages/DocumentsPage';
+import { DocumentsPage, type AdminGedTabId } from './pages/DocumentsPage';
 import { DeadlinesPage, type DeadlinesSubTab } from './pages/DeadlinesPage';
 import { CataloguePage } from './pages/CataloguePage';
 import { QuotationsPage } from './pages/QuotationsPage';
-import { FinancePage, type FinanceTabId } from './pages/FinancePage';
+import { FinancePage } from './pages/FinancePage';
 import { AssistantPage } from './pages/AssistantPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
-import { AdminSettingsPage } from './pages/AdminSettingsPage';
 import {
   ClientPortalPage,
   type ClientTabId,
 } from './pages/ClientPortalPage';
+import type { ClientGedRubric } from './components/ged/ClientDocumentsWorkspace';
 
 const ADMIN_NAV: NavItem[] = [
   { id: 'dashboard', label: 'Tableau de bord', icon: 'dashboard' },
@@ -28,7 +28,6 @@ const ADMIN_NAV: NavItem[] = [
   { id: 'finance', label: 'Gestion financière', icon: 'finance' },
   { id: 'assistant', label: 'Assistant IA', icon: 'assistant' },
   { id: 'audit', label: "Journal d'audit", icon: 'audit' },
-  { id: 'settings', label: 'Paramètres & Sauvegardes', icon: 'settings' },
 ];
 
 const BASE_CLIENT_NAV: NavItem[] = [
@@ -37,7 +36,6 @@ const BASE_CLIENT_NAV: NavItem[] = [
   { id: 'deadlines', label: 'Mes échéances fiscales', icon: 'deadlines' },
   { id: 'quotations', label: 'Mes devis', icon: 'quotations' },
   { id: 'invoices', label: 'Mes factures', icon: 'invoices' },
-  { id: 'notifications', label: 'Notifications', icon: 'notifications' },
 ];
 
 type AdminPageId =
@@ -49,44 +47,47 @@ type AdminPageId =
   | 'quotations'
   | 'finance'
   | 'assistant'
-  | 'audit'
-  | 'settings';
+  | 'audit';
 
 function AppShell() {
   const { session, loading, logout } = useAuth();
   const [adminPage, setAdminPage] = useState<AdminPageId>('dashboard');
   const [deadlinesSubTab, setDeadlinesSubTab] =
     useState<DeadlinesSubTab>('calendar');
-  const [financeSubTab, setFinanceSubTab] =
-    useState<FinanceTabId>('dashboard');
+  const [documentsSubTab, setDocumentsSubTab] =
+    useState<AdminGedTabId>('documents');
+  const [driveOAuthMessage, setDriveOAuthMessage] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
   const [focusDeadlineId, setFocusDeadlineId] = useState<number | null>(null);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
 
   const [clientTab, setClientTab] = useState<ClientTabId>('overview');
+  const [clientDocRubric, setClientDocRubric] =
+    useState<ClientGedRubric>('documents');
   const [clientAiEnabled, setClientAiEnabled] = useState(false);
-  const [clientUnreadCount, setClientUnreadCount] = useState(0);
 
   const refreshUnreadNotifications = useCallback(() => {
-    if (session?.role !== 'ADMIN') return;
-    apiRequest<{ unreadCount: number }>(
-      '/api/admin/notifications?unreadOnly=true&limit=1'
-    )
-      .then((res) => setUnreadNotificationsCount(res.unreadCount))
-      .catch(() => {});
-  }, [session?.role]);
-
-  const refreshClientUnreadNotifications = useCallback(() => {
-    if (session?.role !== 'CLIENT') return;
-    apiRequest<{ unreadCount: number }>(
-      '/api/client/notifications?unreadOnly=true&limit=1'
-    )
-      .then((res) => setClientUnreadCount(res.unreadCount))
-      .catch(() => {});
+    if (session?.role === 'ADMIN') {
+      apiRequest<{ unreadCount: number }>(
+        '/api/admin/notifications?unreadOnly=true&limit=1'
+      )
+        .then((res) => setUnreadNotificationsCount(res.unreadCount))
+        .catch(() => {});
+    } else if (session?.role === 'CLIENT') {
+      apiRequest<{ unreadCount: number }>(
+        '/api/client/notifications?unreadOnly=true&limit=1'
+      )
+        .then((res) => setUnreadNotificationsCount(res.unreadCount))
+        .catch(() => {});
+    }
   }, [session?.role]);
 
   useEffect(() => {
     let active = true;
     if (session?.role === 'CLIENT') {
+      refreshUnreadNotifications();
       apiRequest<{ enabledForUser: boolean }>('/api/ai/status')
         .then((res) => {
           if (active) {
@@ -96,20 +97,39 @@ function AppShell() {
         .catch(() => {
           if (active) setClientAiEnabled(false);
         });
-      refreshClientUnreadNotifications();
     } else if (session?.role === 'ADMIN') {
       setClientAiEnabled(false);
-      setClientUnreadCount(0);
       refreshUnreadNotifications();
+      const params = new URLSearchParams(window.location.search);
+      const oauthResult = params.get('drive_oauth');
+      if (oauthResult === 'connected') {
+        setDriveOAuthMessage({
+          type: 'success',
+          message:
+            'Compte Google Drive connecté avec succès via OAuth 2.0 côté serveur.',
+        });
+        setDocumentsSubTab('legal-drive');
+        setAdminPage('documents');
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (oauthResult === 'error') {
+        setDriveOAuthMessage({
+          type: 'error',
+          message:
+            params.get('reason') ||
+            'La connexion Google Drive a échoué ou a été annulée.',
+        });
+        setDocumentsSubTab('legal-drive');
+        setAdminPage('documents');
+        window.history.replaceState({}, '', window.location.pathname);
+      }
     } else {
       setClientAiEnabled(false);
       setUnreadNotificationsCount(0);
-      setClientUnreadCount(0);
     }
     return () => {
       active = false;
     };
-  }, [session, refreshUnreadNotifications, refreshClientUnreadNotifications]);
+  }, [session, refreshUnreadNotifications]);
 
   if (loading) {
     return (
@@ -168,10 +188,6 @@ function AppShell() {
         title: "Journal d'audit et sécurité",
         breadcrumb: 'SMART COMPTA / Administration / Sécurité',
       },
-      settings: {
-        title: 'Paramètres, Exports & Sauvegardes',
-        breadcrumb: 'SMART COMPTA / Administration / Paramètres',
-      },
     };
 
     const meta = titles[adminPage];
@@ -185,11 +201,6 @@ function AppShell() {
       setAdminPage('deadlines');
     };
 
-    const openFinance = (subTab: FinanceTabId = 'dashboard') => {
-      setFinanceSubTab(subTab);
-      setAdminPage('finance');
-    };
-
     return (
       <Layout
         session={session}
@@ -201,8 +212,6 @@ function AppShell() {
           if (id === 'deadlines') {
             setDeadlinesSubTab('calendar');
             setFocusDeadlineId(null);
-          } else if (id === 'finance') {
-            setFinanceSubTab('dashboard');
           }
           setAdminPage(id as AdminPageId);
           refreshUnreadNotifications();
@@ -214,7 +223,10 @@ function AppShell() {
         {adminPage === 'clients' ? (
           <ClientsPage />
         ) : adminPage === 'documents' ? (
-          <DocumentsPage />
+          <DocumentsPage
+            initialTab={documentsSubTab}
+            initialDriveOAuthMessage={driveOAuthMessage}
+          />
         ) : adminPage === 'deadlines' ? (
           <DeadlinesPage
             initialTab={deadlinesSubTab}
@@ -225,22 +237,17 @@ function AppShell() {
         ) : adminPage === 'catalog' ? (
           <CataloguePage />
         ) : adminPage === 'quotations' ? (
-          <QuotationsPage
-            onOpenInvoiceInFinance={() => openFinance('invoices')}
-          />
+          <QuotationsPage />
         ) : adminPage === 'finance' ? (
-          <FinancePage initialTab={financeSubTab} />
+          <FinancePage />
         ) : adminPage === 'assistant' ? (
           <AssistantPage />
         ) : adminPage === 'audit' ? (
           <AuditLogsPage />
-        ) : adminPage === 'settings' ? (
-          <AdminSettingsPage />
         ) : (
           <AdminDashboardPage
             onOpenAuditLogs={() => setAdminPage('audit')}
             onOpenDeadlines={openDeadlines}
-            onOpenFinance={openFinance}
           />
         )}
       </Layout>
@@ -276,10 +283,6 @@ function AppShell() {
         title: 'Mes factures & paiements',
         breadcrumb: `SMART COMPTA / ${session.user.companyName} / Facturation`,
       },
-      notifications: {
-        title: 'Mes notifications',
-        breadcrumb: `SMART COMPTA / ${session.user.companyName} / Notifications`,
-      },
       assistant: {
         title: 'Assistant Comptable IA',
         breadcrumb: `SMART COMPTA / ${session.user.companyName} / Assistant IA`,
@@ -296,17 +299,23 @@ function AppShell() {
       breadcrumb={clientMeta.breadcrumb}
       navItems={clientNav}
       onNavigate={(id) => {
+        if (id === 'documents') {
+          setClientDocRubric('documents');
+        }
         setClientTab(id as ClientTabId);
-        refreshClientUnreadNotifications();
       }}
       onLogout={logout}
-      unreadNotificationsCount={clientUnreadCount}
-      onOpenNotifications={() => setClientTab('notifications')}
+      unreadNotificationsCount={unreadNotificationsCount}
+      onOpenNotifications={() => {
+        setClientDocRubric('notifications');
+        setClientTab('documents');
+      }}
     >
       <ClientPortalPage
         activeTab={clientTab}
         onNavigateTab={setClientTab}
-        onUnreadCountChange={setClientUnreadCount}
+        initialDocumentRubric={clientDocRubric}
+        onUnreadNotificationsChange={setUnreadNotificationsCount}
       />
     </Layout>
   );

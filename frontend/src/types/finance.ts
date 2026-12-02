@@ -80,6 +80,11 @@ export interface InvoiceItemDto {
   lineTtc?: number;
 }
 
+export type InvoicePaymentStatus =
+  | 'Non payée'
+  | 'Partiellement payée'
+  | 'Payée';
+
 export interface InvoiceDto {
   id: number;
   reference: string;
@@ -96,6 +101,8 @@ export interface InvoiceDto {
     | 'Payée'
     | 'En retard'
     | 'Annulée';
+  paymentStatus: InvoicePaymentStatus;
+  paymentProgressPercent: number;
   issueDate: string;
   dueDate: string | null;
   discountPercent: number;
@@ -122,8 +129,10 @@ export interface InvoiceDto {
     paymentDate: string;
     paymentMethod: string;
     paymentReference: string | null;
-    observation: string | null;
-    isVoided: boolean;
+    observation?: string | null;
+    isVoided?: boolean;
+    correctedAt?: string | null;
+    lastCorrectionReason?: string | null;
   }>;
   history?: Array<{
     id: number;
@@ -140,7 +149,9 @@ export interface PaymentDto {
   invoiceId: number;
   invoiceReference: string;
   invoiceStatus: string;
+  invoicePaymentStatus: InvoicePaymentStatus;
   invoiceTotalTtc: number;
+  invoiceAmountPaid: number;
   invoiceRemainingBalance: number;
   companyId: number;
   companyName: string;
@@ -157,7 +168,91 @@ export interface PaymentDto {
   observation: string | null;
   isVoided: boolean;
   voidReason: string | null;
+  voidedAt: string | null;
+  correctedAt: string | null;
+  lastCorrectionReason: string | null;
+  updatedAt: string | null;
   createdAt: string;
+}
+
+export interface PaymentHistoryDto {
+  id: number;
+  paymentId: number;
+  invoiceId: number;
+  companyId: number;
+  action: 'CREATE' | 'UPDATE' | 'VOID';
+  amount: number;
+  amountCents: number;
+  paymentDate: string;
+  paymentMethod: string;
+  paymentReference: string | null;
+  reason: string | null;
+  snapshot: Record<string, unknown> | null;
+  actorId: number | null;
+  actorLabel: string;
+  createdAt: string;
+}
+
+export interface AdminPaymentClientSummaryDto {
+  companyId: number;
+  companyName: string;
+  companyIf: string;
+  invoicesCount: number;
+  unpaidCount: number;
+  partialCount: number;
+  paidCount: number;
+  overdueCount: number;
+  totalInvoiced: number;
+  totalCollected: number;
+  outstandingBalance: number;
+  paymentProgressPercent: number;
+  activePaymentsCount: number;
+  lastPaymentDate: string | null;
+}
+
+export interface AdminPaymentsOverviewDto {
+  totals: {
+    totalInvoiced: number;
+    totalCollected: number;
+    outstandingBalance: number;
+    paymentProgressPercent: number;
+    clientsCount: number;
+    invoicesCount: number;
+    unpaidInvoicesCount: number;
+    partialInvoicesCount: number;
+    paidInvoicesCount: number;
+    activePaymentsCount: number;
+    voidedPaymentsCount: number;
+  };
+  clients: AdminPaymentClientSummaryDto[];
+}
+
+export interface ClientPaymentOverviewDto {
+  summary: {
+    totalInvoiced: number;
+    totalPaid: number;
+    outstandingBalance: number;
+    paymentProgressPercent: number;
+    invoicesCount: number;
+    unpaidInvoicesCount: number;
+    partialInvoicesCount: number;
+    paidInvoicesCount: number;
+    overdueInvoicesCount: number;
+    activePaymentsCount: number;
+  };
+  payments: Array<{
+    id: number;
+    receiptReference: string;
+    invoiceId: number;
+    invoiceReference: string;
+    invoiceStatus: string;
+    invoicePaymentStatus: InvoicePaymentStatus;
+    amount: number;
+    paymentDate: string;
+    paymentMethod: string;
+    paymentReference: string | null;
+    createdAt: string;
+  }>;
 }
 
 export interface ExpenseDto {

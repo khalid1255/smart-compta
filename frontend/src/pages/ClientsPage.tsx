@@ -17,6 +17,7 @@ import {
 import { apiRequest, ApiError } from '../services/api';
 import { StatusText } from '../components/StatusBadge';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { LegalDossierSection } from '../components/legal/LegalDossierSection';
 import {
   formatAuditAction,
   formatDateCasablanca,
@@ -66,6 +67,7 @@ interface CompanyDetailsResponse {
   company: AdminCompany;
   stats: {
     documentsCount: number;
+    legalDocumentsCount?: number;
     deadlinesCount: number;
     quotationsCount: number;
     remindersCount: number;
@@ -201,6 +203,7 @@ export function ClientsPage() {
   >(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [customResetCode, setCustomResetCode] = useState('');
+  const [driveConnected, setDriveConnected] = useState(false);
 
   // Debounced search
   useEffect(() => {
@@ -249,10 +252,14 @@ export function ClientsPage() {
   const loadCompanyDetails = useCallback(async (id: number) => {
     setLoadingDetails(true);
     try {
-      const res = await apiRequest<CompanyDetailsResponse>(
-        `/api/admin/clients/${id}`
-      );
+      const [res, driveStatus] = await Promise.all([
+        apiRequest<CompanyDetailsResponse>(`/api/admin/clients/${id}`),
+        apiRequest<{ connected: boolean }>('/api/admin/google-drive/status').catch(
+          () => ({ connected: false })
+        ),
+      ]);
       setDetails(res);
+      setDriveConnected(Boolean(driveStatus.connected));
     } catch (err) {
       setNotice({
         type: 'error',
@@ -1316,7 +1323,8 @@ export function ClientsPage() {
                   <div>
                     <dt className="text-slate-500">Dossiers rattachés</dt>
                     <dd className="mt-1 font-mono tabular-nums text-slate-800">
-                      {details.stats.documentsCount} docs ·{' '}
+                      {details.stats.documentsCount} docs GED ·{' '}
+                      {details.stats.legalDocumentsCount ?? 0} actes juridiques ·{' '}
                       {details.stats.deadlinesCount} échéances ·{' '}
                       {details.stats.quotationsCount} devis
                     </dd>
@@ -1461,6 +1469,16 @@ export function ClientsPage() {
                   </div>
                 </div>
               </section>
+
+              {/* Dossier juridique (Google Drive — Admin uniquement) */}
+              <LegalDossierSection
+                companyId={details.company.id}
+                companyName={details.company.companyName}
+                driveConnected={driveConnected}
+                onDocumentsChanged={() => {
+                  void loadCompanyDetails(details.company.id);
+                }}
+              />
 
               {/* Activity History */}
               <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">

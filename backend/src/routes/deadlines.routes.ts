@@ -36,6 +36,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from '../services/notifications.service.ts';
+import { syncOverdueDocumentRequests } from '../services/documentWorkflow.service.ts';
 
 const STATUS_ENUM = z.enum([
   'À venir',
@@ -824,15 +825,20 @@ export function createDeadlinesRouter(): Router {
       return;
     }
 
+    syncOverdueDocumentRequests();
+
     const unreadOnly = req.query.unreadOnly === 'true';
+    const notificationTypeFilter =
+      typeof req.query.notificationType === 'string'
+        ? req.query.notificationType
+        : typeof req.query.eventType === 'string'
+          ? req.query.eventType
+          : undefined;
     const items = listNotifications({
       recipientRole: 'CLIENT',
       companyId: req.auth.companyId,
       unreadOnly,
-      eventType:
-        typeof req.query.eventType === 'string'
-          ? req.query.eventType
-          : undefined,
+      notificationType: notificationTypeFilter,
       severity:
         typeof req.query.severity === 'string' ? req.query.severity : undefined,
       limit: Number(req.query.limit || 80) || 80,
@@ -859,7 +865,7 @@ export function createDeadlinesRouter(): Router {
       companyId: req.auth.companyId,
       isRead: req.body?.isRead !== false,
       actorId: req.auth.companyId,
-      actorLabel: req.auth.client.companyName,
+      actorLabel: `${req.auth.client.companyName} (${req.auth.client.ifNumber})`,
       ipAddress: getClientIp(req),
     });
 
@@ -882,10 +888,11 @@ export function createDeadlinesRouter(): Router {
       recipientRole: 'CLIENT',
       companyId: req.auth.companyId,
       actorId: req.auth.companyId,
-      actorLabel: req.auth.client.companyName,
+      actorLabel: `${req.auth.client.companyName} (${req.auth.client.ifNumber})`,
       ipAddress: getClientIp(req),
     });
-    res.json({ markedCount, unreadCount: 0 });
+    const unreadCount = getUnreadNotificationCount('CLIENT', req.auth.companyId);
+    res.json({ markedCount, updatedCount: markedCount, unreadCount });
   });
 
   return router;

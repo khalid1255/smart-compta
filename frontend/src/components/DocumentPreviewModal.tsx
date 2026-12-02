@@ -131,22 +131,40 @@ export function DocumentPreviewModal({
             </p>
           ) : error ? (
             <p className="text-xs text-red-700">{error}</p>
-          ) : blobUrl ? (
-            mimeType === 'application/pdf' ? (
-              <iframe
-                ref={iframeRef}
-                src={blobUrl}
-                title={title}
-                className="w-full h-full bg-white rounded border border-slate-200"
-              />
-            ) : (
-              <img
-                src={blobUrl}
-                alt={title}
-                className="max-w-full max-h-full object-contain rounded border border-slate-200 bg-white"
-              />
-            )
-          ) : null}
+          ) : mimeType === 'application/pdf' && blobUrl ? (
+            <iframe
+              ref={iframeRef}
+              src={blobUrl}
+              title={title}
+              className="w-full h-full bg-white rounded border border-slate-200"
+            />
+          ) : mimeType.startsWith('image/') && blobUrl ? (
+            <img
+              src={blobUrl}
+              alt={title}
+              className="max-w-full max-h-full object-contain rounded border border-slate-200 bg-white"
+            />
+          ) : (
+            <div className="max-w-md w-full bg-white border border-slate-200 rounded-lg p-6 text-center space-y-3">
+              <p className="text-sm font-semibold text-slate-900">{title}</p>
+              <p className="text-xs font-mono text-slate-500 break-all">
+                {filename}
+              </p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                L'aperçu intégré dans le navigateur est disponible pour les
+                fichiers PDF et images. Téléchargez ce fichier bureautique pour
+                l'ouvrir dans Word ou Excel.
+              </p>
+              <a
+                href={downloadUrl}
+                download={filename}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Télécharger le fichier</span>
+              </a>
+            </div>
+          )}
         </div>
       </div>
     </div>

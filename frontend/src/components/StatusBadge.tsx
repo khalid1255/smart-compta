@@ -8,7 +8,8 @@ export function StatusText({ status }: StatusTextProps) {
     normalized === 'ACTIVE' ||
     normalized === 'PAYÉE' ||
     normalized === 'DÉCLARÉE' ||
-    normalized === 'ACCEPTÉ'
+    normalized === 'ACCEPTÉ' ||
+    normalized === 'VALIDÉ'
   ) {
     return (
       <span className="text-xs font-medium text-emerald-700">
@@ -33,18 +34,23 @@ export function StatusText({ status }: StatusTextProps) {
     normalized === 'À TRAITER' ||
     normalized === 'ENVOYÉ' ||
     normalized === 'ENVOYÉE' ||
-    normalized === 'PARTIELLEMENT PAYÉE'
+    normalized === 'PARTIELLEMENT PAYÉE' ||
+    normalized === 'REÇU' ||
+    normalized === 'EN COURS DE TRAITEMENT' ||
+    normalized === 'DOCUMENT À CORRIGER' ||
+    normalized === 'DOCUMENT TRANSMIS' ||
+    normalized === 'EN VÉRIFICATION'
   ) {
     return (
       <span className="text-xs font-medium text-amber-700">{status}</span>
     );
   }
-  if (normalized === 'ÉMISE') {
+  if (normalized === 'ÉMISE' || normalized === 'EN ATTENTE') {
     return (
       <span className="text-xs font-medium text-navy-900">{status}</span>
     );
   }
-  if (normalized === 'ANNULÉE') {
+  if (normalized === 'ANNULÉE' || normalized === 'ANNULÉ') {
     return (
       <span className="text-xs font-medium text-slate-400 line-through">
         {status}

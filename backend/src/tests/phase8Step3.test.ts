@@ -109,6 +109,8 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
 
   let quotationSentA1 = 0;
   let quotationSentA2 = 0;
+  let quotationA1Ref = '';
+  let quotationA2Ref = '';
   let quotationDraftA3 = 0;
   let clientADocumentId = 0;
   let adminDocumentAId = 0;
@@ -254,6 +256,7 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
     });
     assert.equal(q1.status, 201);
     quotationSentA1 = q1.data.quotation.id;
+    quotationA1Ref = q1.data.quotation.reference;
 
     // Create quotation A2 as Brouillon then change to Envoyé
     const q2 = await apiCall('/api/admin/quotations', {
@@ -277,6 +280,7 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
     });
     assert.equal(q2.status, 201);
     quotationSentA2 = q2.data.quotation.id;
+    quotationA2Ref = q2.data.quotation.reference;
 
     const sendQ2 = await apiCall(`/api/admin/quotations/${quotationSentA2}/status`, {
       method: 'PATCH',
@@ -314,7 +318,7 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
     });
     assert.equal(notifsBefore.status, 200);
     const quoteSentNotifs = notifsBefore.data.items.filter(
-      (n: any) => n.eventType === 'QUOTATION_SENT'
+      (n: any) => n.notificationType === 'QUOTATION_SENT'
     );
     assert.equal(quoteSentNotifs.length, 2);
 
@@ -356,16 +360,18 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
       adminNotifs.data.items.some(
         (n: any) =>
           n.recipientRole === 'ADMIN' &&
-          n.eventType === 'QUOTATION_ACCEPTED' &&
-          n.entityId === quotationSentA1
+          n.notificationType === 'QUOTATION_ACCEPTED' &&
+          n.companyId === companyAId &&
+          String(n.title || '').includes(quotationA1Ref)
       )
     );
     assert.ok(
       adminNotifs.data.items.some(
         (n: any) =>
           n.recipientRole === 'ADMIN' &&
-          n.eventType === 'QUOTATION_REJECTED' &&
-          n.entityId === quotationSentA2
+          n.notificationType === 'QUOTATION_REJECTED' &&
+          n.companyId === companyAId &&
+          String(n.title || '').includes(quotationA2Ref)
       )
     );
   });
@@ -417,8 +423,8 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
   });
 
   it('4. Téléversement sécurisé de document par le client, validation stricte et isolation inter-entreprises', async () => {
-    // Categories available to client
-    const catRes = await apiCall('/api/client/documents/categories', {
+    // GED Categories available to client
+    const catRes = await apiCall('/api/client/ged/categories', {
       cookie: clientACookie,
     });
     assert.equal(catRes.status, 200);
@@ -427,25 +433,25 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
     // Reject disallowed extension (.txt)
     const txtForm = new FormData();
     txtForm.append('title', 'Fichier texte invalide');
-    txtForm.append('category', 'Factures');
+    txtForm.append('category', 'Relevés bancaires');
     txtForm.append(
       'file',
       new Blob(['hello world'], { type: 'text/plain' }),
       'notes.txt'
     );
-    const badExtRes = await uploadFormCall('/api/client/documents', clientACookie, txtForm);
+    const badExtRes = await uploadFormCall('/api/client/documents/submit', clientACookie, txtForm);
     assert.equal(badExtRes.status, 400);
 
     // Reject spoofed magic bytes (.pdf containing plain text)
     const spoofForm = new FormData();
     spoofForm.append('title', 'Faux PDF');
-    spoofForm.append('category', 'Factures');
+    spoofForm.append('category', 'Relevés bancaires');
     spoofForm.append(
       'file',
       new Blob(['NOT_A_REAL_PDF_FILE'], { type: 'application/pdf' }),
       'fake.pdf'
     );
-    const spoofRes = await uploadFormCall('/api/client/documents', clientACookie, spoofForm);
+    const spoofRes = await uploadFormCall('/api/client/documents/submit', clientACookie, spoofForm);
     assert.equal(spoofRes.status, 400);
 
     // Valid PDF upload (even if client tries to spoof companyId in body, server forces companyAId)
@@ -453,7 +459,7 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
     const validForm = new FormData();
     validForm.append('companyId', String(companyBId));
     validForm.append('title', 'Relevé bancaire Mars');
-    validForm.append('category', 'Factures');
+    validForm.append('category', 'Relevés bancaires');
     validForm.append('description', 'Pièce déposée par le client');
     validForm.append(
       'file',
@@ -461,13 +467,15 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
       '../../etc/passwd/releve_mars.pdf'
     );
 
-    const okUpload = await uploadFormCall('/api/client/documents', clientACookie, validForm);
+    const okUpload = await uploadFormCall('/api/client/documents/submit', clientACookie, validForm);
     assert.equal(okUpload.status, 201);
-    assert.equal(okUpload.data.document.companyId, companyAId);
-    assert.equal(okUpload.data.document.uploadedByRole, 'CLIENT');
-    assert.equal(okUpload.data.document.uploadedByCompanyId, companyAId);
-    assert.ok(!okUpload.data.document.originalFilename.includes('..'));
-    clientADocumentId = okUpload.data.document.id;
+    assert.ok(Array.isArray(okUpload.data.documents) && okUpload.data.documents.length === 1);
+    const uploadedDoc = okUpload.data.documents[0];
+    const submittedId = okUpload.data.submissions[0].id;
+    assert.equal(uploadedDoc.companyId, companyAId);
+    assert.equal(uploadedDoc.sourceOrigin, 'CLIENT');
+    assert.ok(!uploadedDoc.originalFilename.includes('..'));
+    clientADocumentId = uploadedDoc.id;
 
     // Verify Client A can download own uploaded file
     const downloadA = await fetchBinary(
@@ -485,11 +493,11 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
     );
     assert.equal(downloadCross.status, 403);
 
-    // Admin upload still works and notifies client A
+    // Admin upload still works
     const adminForm = new FormData();
     adminForm.append('companyId', String(companyAId));
     adminForm.append('title', 'Bilan certifié 2025');
-    adminForm.append('category', 'Bilans');
+    adminForm.append('category', 'Documents comptables');
     adminForm.append(
       'file',
       new Blob([validPdfBytes], { type: 'application/pdf' }),
@@ -497,10 +505,10 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
     );
     const adminUp = await uploadFormCall('/api/admin/documents', adminCookie, adminForm);
     assert.equal(adminUp.status, 201);
-    assert.equal(adminUp.data.document.uploadedByRole, 'ADMIN');
+    assert.equal(adminUp.data.document.sourceOrigin, 'ADMIN');
     adminDocumentAId = adminUp.data.document.id;
 
-    // Admin received notification for client upload
+    // Admin received GED notification for client submission
     const adminNotifs = await apiCall('/api/admin/notifications', {
       cookie: adminCookie,
     });
@@ -508,10 +516,18 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
       adminNotifs.data.items.some(
         (n: any) =>
           n.recipientRole === 'ADMIN' &&
-          n.eventType === 'DOCUMENT_UPLOADED' &&
-          n.entityId === clientADocumentId
+          n.notificationType === 'CLIENT_DOCUMENT_SUBMITTED' &&
+          n.documentId === clientADocumentId
       )
     );
+
+    // Admin validates client submission -> triggers DOCUMENT_VALIDATED notification for Client A
+    const reviewRes = await apiCall(`/api/admin/document-submissions/${submittedId}/review`, {
+      method: 'PATCH',
+      cookie: adminCookie,
+      body: { status: 'Validé', adminComment: 'Pièce conforme' },
+    });
+    assert.equal(reviewRes.status, 200);
   });
 
   it('5. Relevé de compte client : exactitude financière, génération PDF et notifications factures/paiements', async () => {
@@ -618,46 +634,56 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
     });
     assert.equal(pay1.status, 201);
 
-    // Client A statement check:
+    // Client A financial overview & invoices check:
     // Total invoiced = 1200 + 2400 = 3600
     // Total paid = 900
-    // Total remaining = 1200 + 1500 = 2700
+    // Outstanding balance = 1200 + 1500 = 2700
     // Overdue count = 1
-    const stmtA = await apiCall('/api/client/account-statement', {
-      cookie: clientACookie,
-    });
-    assert.equal(stmtA.status, 200);
-    assert.equal(stmtA.data.company.id, companyAId);
-    assert.equal(stmtA.data.summary.totalInvoiced, 3600);
-    assert.equal(stmtA.data.summary.totalPaid, 900);
-    assert.equal(stmtA.data.summary.totalRemaining, 2700);
-    assert.equal(stmtA.data.summary.activeInvoicesCount, 2);
-    assert.equal(stmtA.data.summary.overdueInvoicesCount, 1);
-    assert.equal(stmtA.data.invoices.length, 2);
-    assert.equal(stmtA.data.payments.length, 1);
-    assert.ok(stmtA.data.invoices.every((i: any) => i.companyId === companyAId));
-    assert.ok(!stmtA.data.invoices.some((i: any) => i.id === invDraftId));
+    const [overviewA, invoicesA] = await Promise.all([
+      apiCall('/api/client/payments/overview', { cookie: clientACookie }),
+      apiCall('/api/client/invoices', { cookie: clientACookie }),
+    ]);
+    assert.equal(overviewA.status, 200);
+    assert.equal(invoicesA.status, 200);
+    assert.equal(overviewA.data.summary.totalInvoiced, 3600);
+    assert.equal(overviewA.data.summary.totalPaid, 900);
+    assert.equal(overviewA.data.summary.outstandingBalance, 2700);
+    assert.equal(overviewA.data.summary.invoicesCount, 2);
+    assert.equal(overviewA.data.summary.overdueInvoicesCount, 1);
+    assert.equal(overviewA.data.payments.length, 1);
+    assert.equal(invoicesA.data.items.length, 2);
+    assert.ok(invoicesA.data.items.every((i: any) => i.companyId === companyAId));
+    assert.ok(!invoicesA.data.items.some((i: any) => i.id === invDraftId));
 
-    // Client B statement check: isolated to company B only
-    const stmtB = await apiCall('/api/client/account-statement', {
-      cookie: clientBCookie,
-    });
-    assert.equal(stmtB.status, 200);
-    assert.equal(stmtB.data.company.id, companyBId);
-    assert.equal(stmtB.data.summary.totalInvoiced, 3600);
-    assert.equal(stmtB.data.summary.totalPaid, 0);
-    assert.equal(stmtB.data.summary.totalRemaining, 3600);
-    assert.equal(stmtB.data.invoices.length, 1);
+    // Client B overview check: isolated to company B only
+    const [overviewB, invoicesB] = await Promise.all([
+      apiCall('/api/client/payments/overview', { cookie: clientBCookie }),
+      apiCall('/api/client/invoices', { cookie: clientBCookie }),
+    ]);
+    assert.equal(overviewB.status, 200);
+    assert.equal(invoicesB.status, 200);
+    assert.equal(overviewB.data.summary.totalInvoiced, 3600);
+    assert.equal(overviewB.data.summary.totalPaid, 0);
+    assert.equal(overviewB.data.summary.outstandingBalance, 3600);
+    assert.equal(invoicesB.data.items.length, 1);
 
-    // PDF generation check
-    const stmtPdf = await fetchBinary(
-      '/api/client/account-statement/pdf',
+    // PDF generation check (invoice PDF & payment receipt PDF)
+    const invPdf = await fetchBinary(
+      `/api/client/invoices/${inv2Id}/pdf`,
       clientACookie
     );
-    assert.equal(stmtPdf.status, 200);
-    assert.ok(stmtPdf.contentType.includes('application/pdf'));
-    assert.equal(stmtPdf.buffer.subarray(0, 5).toString('ascii'), '%PDF-');
-    assert.ok(stmtPdf.buffer.length > 1000);
+    assert.equal(invPdf.status, 200);
+    assert.ok(invPdf.contentType.includes('application/pdf'));
+    assert.equal(invPdf.buffer.subarray(0, 5).toString('ascii'), '%PDF-');
+    assert.ok(invPdf.buffer.length > 1000);
+
+    const receiptPdf = await fetchBinary(
+      `/api/client/payments/${pay1.data.payment.id}/receipt-pdf`,
+      clientACookie
+    );
+    assert.equal(receiptPdf.status, 200);
+    assert.ok(receiptPdf.contentType.includes('application/pdf'));
+    assert.equal(receiptPdf.buffer.subarray(0, 5).toString('ascii'), '%PDF-');
   });
 
   it('6. Notifications client : création multi-événements, lecture, compteur et séparation stricte Admin/Client', async () => {
@@ -672,15 +698,27 @@ describe('SMART COMPTA — Phase 8 Step 3: Client Portal & Notifications', () =>
       )
     );
 
-    const eventTypes = new Set(
-      clientANotifs.data.items.map((n: any) => n.eventType)
+    const notificationTypes = new Set(
+      clientANotifs.data.items.map((n: any) => n.notificationType)
     );
-    assert.ok(eventTypes.has('QUOTATION_SENT'));
-    assert.ok(eventTypes.has('QUOTATION_ACCEPTED'));
-    assert.ok(eventTypes.has('QUOTATION_REJECTED'));
-    assert.ok(eventTypes.has('INVOICE_ISSUED'));
-    assert.ok(eventTypes.has('PAYMENT_RECEIVED'));
-    assert.ok(eventTypes.has('DOCUMENT_UPLOADED'));
+    assert.ok(notificationTypes.has('QUOTATION_SENT'));
+    assert.ok(notificationTypes.has('QUOTATION_ACCEPTED'));
+    assert.ok(notificationTypes.has('QUOTATION_REJECTED'));
+    assert.ok(notificationTypes.has('INVOICE_ISSUED'));
+    assert.ok(notificationTypes.has('DOCUMENT_VALIDATED'));
+
+    // Verify notificationType query filter on unified /api/client/notifications
+    const filteredInvoiceNotifs = await apiCall(
+      '/api/client/notifications?notificationType=INVOICE_ISSUED',
+      { cookie: clientACookie }
+    );
+    assert.equal(filteredInvoiceNotifs.status, 200);
+    assert.equal(filteredInvoiceNotifs.data.items.length, 2);
+    assert.ok(
+      filteredInvoiceNotifs.data.items.every(
+        (n: any) => n.notificationType === 'INVOICE_ISSUED'
+      )
+    );
 
     // Ensure admin-only document notification did not leak draft invoice notifications
     assert.ok(

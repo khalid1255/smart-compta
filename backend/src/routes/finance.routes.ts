@@ -53,12 +53,14 @@ import {
 } from '../services/paymentReminders.service.ts';
 import {
   getAdminPaymentById,
-  getClientAccountStatement,
+  getAdminPaymentsOverview,
   getClientPaymentById,
+  getClientPaymentsOverview,
+  getPaymentHistory,
   listAdminPayments,
-  listClientPayments,
   PAYMENT_METHODS,
   recordPayment,
+  updatePayment,
   voidPayment,
 } from '../services/payments.service.ts';
 import { getBusinessSettings } from '../services/settings.service.ts';
@@ -234,6 +236,16 @@ const recordPaymentSchema = z.object({
   paymentReference: z.string().trim().max(120).optional().nullable(),
   observation: z.string().trim().max(1000).optional().nullable(),
   idempotencyKey: z.string().trim().max(120).optional().nullable(),
+  allowOverpaymentConfirmed: z.boolean().optional(),
+});
+
+const updatePaymentSchema = z.object({
+  amount: z.coerce.number().positive().optional(),
+  paymentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  paymentMethod: z.enum(PAYMENT_METHODS as [string, ...string[]]).optional(),
+  paymentReference: z.string().trim().max(120).optional().nullable(),
+  observation: z.string().trim().max(1000).optional().nullable(),
+  editReason: z.string().trim().min(3).max(500),
   allowOverpaymentConfirmed: z.boolean().optional(),
 });
 
@@ -761,6 +773,30 @@ export function createFinanceRouter(): Router {
   );
 
   // ================= ADMIN: PAYMENTS =================
+  router.get('/admin/finance/payments/overview', requireAdmin, (req, res) => {
+    const companyId = Number(req.query.companyId || 0);
+    try {
+      const overview = getAdminPaymentsOverview({
+        companyId:
+          Number.isFinite(companyId) && companyId > 0 ? companyId : undefined,
+        dateFrom:
+          typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
+        dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
+        paymentStatus:
+          typeof req.query.paymentStatus === 'string'
+            ? req.query.paymentStatus
+            : undefined,
+      });
+      res.json(overview);
+    } catch (err) {
+      sendFinanceError(
+        res,
+        err,
+        'Erreur lors du chargement de la synthèse des paiements.'
+      );
+    }
+  });
+
   router.get('/admin/finance/payments', requireAdmin, (req, res) => {
     const companyId = Number(req.query.companyId || 0);
     const invoiceId = Number(req.query.invoiceId || 0);
@@ -770,6 +806,10 @@ export function createFinanceRouter(): Router {
       paymentMethod:
         typeof req.query.paymentMethod === 'string'
           ? req.query.paymentMethod
+          : undefined,
+      paymentStatus:
+        typeof req.query.paymentStatus === 'string'
+          ? req.query.paymentStatus
           : undefined,
       dateFrom:
         typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
@@ -800,6 +840,60 @@ export function createFinanceRouter(): Router {
       res.status(201).json({ payment });
     } catch (err) {
       sendFinanceError(res, err, 'Erreur lors de l’enregistrement du paiement.');
+    }
+  });
+
+  router.put('/admin/finance/payments/:id', requireAdmin, (req, res) => {
+    const id = parseId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Identifiant paiement invalide.' });
+      return;
+    }
+    const parsed = updatePaymentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error:
+          parsed.error.issues[0]?.message ||
+          'Données de correction du paiement invalides.',
+      });
+      return;
+    }
+    const actor = getAdminActor(req);
+    try {
+      const payment = updatePayment({
+        paymentId: id,
+        amount: parsed.data.amount,
+        paymentDate: parsed.data.paymentDate,
+        paymentMethod: parsed.data.paymentMethod as any,
+        paymentReference: parsed.data.paymentReference,
+        observation: parsed.data.observation,
+        editReason: parsed.data.editReason,
+        allowOverpaymentConfirmed: parsed.data.allowOverpaymentConfirmed,
+        actorId: actor.id,
+        actorLabel: actor.label,
+        ipAddress: getClientIp(req),
+      });
+      res.json({ payment });
+    } catch (err) {
+      sendFinanceError(res, err, 'Erreur lors de la correction du paiement.');
+    }
+  });
+
+  router.get('/admin/finance/payments/:id/history', requireAdmin, (req, res) => {
+    const id = parseId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Identifiant paiement invalide.' });
+      return;
+    }
+    try {
+      const history = getPaymentHistory(id);
+      res.json({ history });
+    } catch (err) {
+      sendFinanceError(
+        res,
+        err,
+        'Erreur lors du chargement de l’historique du paiement.'
+      );
     }
   });
 
@@ -1129,6 +1223,23 @@ export function createFinanceRouter(): Router {
   );
 
   // ================= CLIENT ROUTES (READ-ONLY & STRICTLY ISOLATED) =================
+  router.get('/client/payments/overview', requireClient, (req, res) => {
+    if (req.auth?.role !== 'CLIENT') {
+      res.status(403).json({ error: 'Accès refusé.' });
+      return;
+    }
+    try {
+      const overview = getClientPaymentsOverview(req.auth.companyId);
+      res.json(overview);
+    } catch (err) {
+      sendFinanceError(
+        res,
+        err,
+        'Erreur lors du chargement de votre suivi des règlements.'
+      );
+    }
+  });
+
   router.get('/client/invoices', requireClient, (req, res) => {
     if (req.auth?.role !== 'CLIENT') {
       res.status(403).json({ error: 'Accès refusé.' });
@@ -1136,6 +1247,10 @@ export function createFinanceRouter(): Router {
     }
     const items = listClientInvoices(req.auth.companyId, {
       status: typeof req.query.status === 'string' ? req.query.status : undefined,
+      paymentStatus:
+        typeof req.query.paymentStatus === 'string'
+          ? req.query.paymentStatus
+          : undefined,
       search: typeof req.query.search === 'string' ? req.query.search : undefined,
     });
     res.json({ items });
@@ -1211,66 +1326,6 @@ export function createFinanceRouter(): Router {
         sendPdfBuffer(res, pdfBuffer, `${payment.receiptReference}.pdf`, inline);
       } catch (err) {
         sendFinanceError(res, err, 'Erreur lors de la génération du reçu PDF.');
-      }
-    }
-  );
-
-  router.get('/client/account-statement', requireClient, (req, res) => {
-    if (req.auth?.role !== 'CLIENT') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
-    try {
-      const statement = getClientAccountStatement(req.auth.companyId);
-      res.json(statement);
-    } catch (err) {
-      sendFinanceError(
-        res,
-        err,
-        'Erreur lors du chargement du relevé de compte.'
-      );
-    }
-  });
-
-  router.get(
-    '/client/account-statement/pdf',
-    requireClient,
-    async (req, res) => {
-      if (req.auth?.role !== 'CLIENT') {
-        res.status(403).json({ error: 'Accès refusé.' });
-        return;
-      }
-      try {
-        const details = getCompanyDetails(req.auth.companyId);
-        if (!details) {
-          res.status(404).json({ error: 'Entreprise introuvable.' });
-          return;
-        }
-        const company = details.company;
-        const invoices = listClientInvoices(req.auth.companyId);
-        const payments = listClientPayments(req.auth.companyId);
-        const settings = getBusinessSettings();
-        const finSettings = getFinancialSettings();
-        const pdfBuffer = await generateClientStatementPdfBuffer(
-          company,
-          invoices,
-          payments,
-          settings,
-          finSettings
-        );
-        const inline = req.query.inline === '1' || req.query.inline === 'true';
-        sendPdfBuffer(
-          res,
-          pdfBuffer,
-          `Releve_Compte_${company.companyName}.pdf`,
-          inline
-        );
-      } catch (err) {
-        sendFinanceError(
-          res,
-          err,
-          'Erreur lors de la génération du relevé de compte PDF.'
-        );
       }
     }
   );
