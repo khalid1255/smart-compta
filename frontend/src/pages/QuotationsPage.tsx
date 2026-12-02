@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
@@ -243,6 +244,7 @@ export function QuotationsPage({
     useState<QuotationDto | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [convertingId, setConvertingId] = useState<number | null>(null);
+  const loadRequestIdRef = useRef(0);
 
   // Business Settings Modal
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -274,6 +276,7 @@ export function QuotationsPage({
   }, []);
 
   const loadQuotations = useCallback(async () => {
+    const requestId = ++loadRequestIdRef.current;
     setLoading(true);
     try {
       const qs = new URLSearchParams({
@@ -292,10 +295,13 @@ export function QuotationsPage({
         totalPages: number;
       }>(`/api/admin/quotations?${qs.toString()}`);
 
+      if (requestId !== loadRequestIdRef.current) return;
+
       setQuotations(res.items);
       setTotal(res.total);
       setTotalPages(res.totalPages);
     } catch (err) {
+      if (requestId !== loadRequestIdRef.current) return;
       setNotice({
         type: 'error',
         text:
@@ -304,7 +310,9 @@ export function QuotationsPage({
             : 'Impossible de charger la liste des devis.',
       });
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [page, filterCompanyId, filterStatus, filterDateFrom, filterDateTo, search]);
 
@@ -740,31 +748,61 @@ export function QuotationsPage({
   };
 
   const handleDeleteDraft = async () => {
-    if (!confirmDeleteQuote) return;
+    if (!confirmDeleteQuote || deleting) return;
+    const target = confirmDeleteQuote;
     setDeleting(true);
     setNotice(null);
     try {
-      await apiRequest(`/api/admin/quotations/${confirmDeleteQuote.id}`, {
+      const res = await apiRequest<{
+        ok?: boolean;
+        deletedId?: number;
+        reference?: string;
+      }>(`/api/admin/quotations/${target.id}`, {
         method: 'DELETE',
-        body: JSON.stringify({}),
       });
-      setNotice({
-        type: 'success',
-        text: `Brouillon ${confirmDeleteQuote.reference} supprimé.`,
-      });
-      if (selectedQuotation?.id === confirmDeleteQuote.id) {
+
+      if (!res?.ok || res.deletedId !== target.id) {
+        throw new Error('La suppression du devis n’a pas été confirmée par le serveur.');
+      }
+
+      const deletedOnLastItemOfPage = quotations.length <= 1 && page > 1;
+      setQuotations((prev) => prev.filter((item) => item.id !== target.id));
+      setTotal((prev) => Math.max(0, prev - 1));
+
+      if (selectedQuotation?.id === target.id) {
         setSelectedQuotation(null);
         setViewMode('list');
       }
+      if (editingQuotationId === target.id) {
+        setEditingQuotationId(null);
+        if (viewMode === 'form') {
+          setViewMode('list');
+        }
+      }
+      if (previewQuotation?.id === target.id) {
+        setPreviewQuotation(null);
+      }
+
       setConfirmDeleteQuote(null);
-      await loadQuotations();
+      setNotice({
+        type: 'success',
+        text: `Brouillon ${res.reference || target.reference} supprimé.`,
+      });
+
+      if (deletedOnLastItemOfPage) {
+        setPage((p) => Math.max(1, p - 1));
+      } else {
+        await loadQuotations();
+      }
     } catch (err) {
       setNotice({
         type: 'error',
         text:
           err instanceof ApiError
             ? err.message
-            : 'Impossible de supprimer ce devis.',
+            : err instanceof Error
+              ? err.message
+              : 'Impossible de supprimer ce devis.',
       });
       setConfirmDeleteQuote(null);
     } finally {
@@ -1793,11 +1831,11 @@ export function QuotationsPage({
 
         {confirmDeleteQuote && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+            className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
             role="dialog"
             aria-modal="true"
           >
-            <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+            <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4">
               <h3 className="text-sm font-semibold text-slate-900">
                 Supprimer le brouillon
               </h3>
@@ -1808,11 +1846,12 @@ export function QuotationsPage({
                 </strong>{' '}
                 ?
               </p>
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
                 <button
                   type="button"
+                  disabled={deleting}
                   onClick={() => setConfirmDeleteQuote(null)}
-                  className="px-4 py-2 rounded-md text-xs border border-slate-200 text-slate-700"
+                  className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs border border-slate-200 text-slate-700 disabled:opacity-50"
                 >
                   Annuler
                 </button>
@@ -1820,7 +1859,7 @@ export function QuotationsPage({
                   type="button"
                   disabled={deleting}
                   onClick={handleDeleteDraft}
-                  className="px-4 py-2 rounded-md text-xs bg-red-700 text-white hover:bg-red-800"
+                  className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs bg-red-700 text-white hover:bg-red-800 disabled:opacity-60"
                 >
                   {deleting ? 'Suppression...' : 'Supprimer'}
                 </button>
@@ -2311,23 +2350,24 @@ export function QuotationsPage({
               </strong>{' '}
               ?
             </p>
-            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteQuote(null)}
-                className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs border border-slate-200 text-slate-700"
-              >
-                Annuler
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={handleDeleteDraft}
-                className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs bg-red-700 text-white hover:bg-red-800"
-              >
-                {deleting ? 'Suppression...' : 'Supprimer'}
-              </button>
-            </div>
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setConfirmDeleteQuote(null)}
+                  className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs border border-slate-200 text-slate-700 disabled:opacity-50"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleDeleteDraft}
+                  className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs bg-red-700 text-white hover:bg-red-800 disabled:opacity-60"
+                >
+                  {deleting ? 'Suppression...' : 'Supprimer'}
+                </button>
+              </div>
           </div>
         </div>
       )}

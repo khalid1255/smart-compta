@@ -732,4 +732,142 @@ describe('SMART COMPTA — Phase 8 Step 2: Conversion Devis -> Facture', () => {
       'Partiellement payée'
     );
   });
+
+  it('8. Suppression d’un devis brouillon : disparition persistante après rechargement, en-têtes anti-cache et préservation des factures et clients', async () => {
+    const today = getCasablancaToday();
+    const db = getDb();
+
+    // Create a draft quotation for companyA (which already has convertedInvoiceId & standalone invoices)
+    const draftRes = await apiCall('/api/admin/quotations', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        companyId: companyAId,
+        issueDate: today,
+        validUntil: addDaysIso(today, 15),
+        status: 'Brouillon',
+        items: [
+          {
+            label: 'Mission ponctuelle à supprimer',
+            quantity: 1,
+            unitPrice: 750,
+            tvaRate: 20,
+          },
+        ],
+      },
+    });
+    assert.equal(draftRes.status, 201);
+    const draftId = draftRes.data.quotation.id as number;
+    const draftRef = draftRes.data.quotation.reference as string;
+
+    // Verify it is visible before deletion and GET uses Cache-Control: no-store
+    const beforeRawRes = await fetch(`${baseUrl}/api/admin/quotations?page=1&pageSize=50`, {
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(beforeRawRes.status, 200);
+    const cacheControl = beforeRawRes.headers.get('cache-control') || '';
+    assert.ok(cacheControl.includes('no-store'), `Expected no-store Cache-Control, got: ${cacheControl}`);
+    const beforeData = await beforeRawRes.json() as { items: Array<{ id: number }> };
+    assert.ok(beforeData.items.some((q) => q.id === draftId));
+
+    // Delete the draft quotation
+    const deleteRes = await apiCall(`/api/admin/quotations/${draftId}`, {
+      method: 'DELETE',
+      cookie: adminCookie,
+    });
+    assert.equal(deleteRes.status, 200);
+    assert.equal(deleteRes.data.ok, true);
+    assert.equal(deleteRes.data.deletedId, draftId);
+    assert.equal(deleteRes.data.reference, draftRef);
+
+    // Repeating delete on the same ID must return 404 (never false success)
+    const repeatDeleteRes = await apiCall(`/api/admin/quotations/${draftId}`, {
+      method: 'DELETE',
+      cookie: adminCookie,
+    });
+    assert.equal(repeatDeleteRes.status, 404);
+
+    // Simulate page refresh: re-fetch admin list, search, detail, and client list
+    const afterListRes = await apiCall('/api/admin/quotations?page=1&pageSize=50', {
+      cookie: adminCookie,
+    });
+    assert.equal(afterListRes.status, 200);
+    assert.equal(
+      afterListRes.data.items.some((q: { id: number }) => q.id === draftId),
+      false
+    );
+
+    const afterSearchRes = await apiCall(
+      `/api/admin/quotations?search=${encodeURIComponent(draftRef)}`,
+      { cookie: adminCookie }
+    );
+    assert.equal(afterSearchRes.status, 200);
+    assert.equal(afterSearchRes.data.items.length, 0);
+
+    const afterDetailRes = await apiCall(`/api/admin/quotations/${draftId}`, {
+      cookie: adminCookie,
+    });
+    assert.equal(afterDetailRes.status, 404);
+
+    const clientListAfter = await apiCall('/api/client/quotations?page=1&pageSize=50', {
+      cookie: clientACookie,
+    });
+    assert.equal(clientListAfter.status, 200);
+    assert.equal(
+      clientListAfter.data.items.some((q: { id: number }) => q.id === draftId),
+      false
+    );
+
+    // Verify SQLite rows (quotations & quotation_items) are truly deleted
+    const dbQuote = db
+      .prepare('SELECT id FROM quotations WHERE id = ?')
+      .get(draftId);
+    assert.equal(dbQuote, undefined);
+    const dbQuoteItems = db
+      .prepare('SELECT COUNT(*) as total FROM quotation_items WHERE quotation_id = ?')
+      .get(draftId) as { total: number };
+    assert.equal(dbQuoteItems.total, 0);
+
+    // Verify companyA and its linked invoice remain completely intact
+    const companyRow = db
+      .prepare('SELECT id, company_name FROM companies WHERE id = ?')
+      .get(companyAId) as { id: number; company_name: string } | undefined;
+    assert.ok(companyRow);
+
+    const linkedInvRes = await apiCall(
+      `/api/admin/finance/invoices/${convertedInvoiceId}`,
+      { cookie: adminCookie }
+    );
+    assert.equal(linkedInvRes.status, 200);
+    assert.equal(linkedInvRes.data.invoice.reference, convertedInvoiceRef);
+    assert.equal(linkedInvRes.data.invoice.quotationId, convertedQuotationId);
+
+    // Converted quotation CANNOT be reverted to Brouillon or deleted, protecting invoice linkage
+    const revertConvertedRes = await apiCall(
+      `/api/admin/quotations/${convertedQuotationId}/status`,
+      {
+        method: 'PATCH',
+        cookie: adminCookie,
+        body: { status: 'Brouillon' },
+      }
+    );
+    assert.equal(revertConvertedRes.status, 409);
+
+    const deleteConvertedRes = await apiCall(
+      `/api/admin/quotations/${convertedQuotationId}`,
+      {
+        method: 'DELETE',
+        cookie: adminCookie,
+      }
+    );
+    assert.equal(deleteConvertedRes.status, 409);
+
+    const invStillIntact = db
+      .prepare('SELECT id, quotation_id, reference FROM invoices WHERE id = ?')
+      .get(convertedInvoiceId) as
+      | { id: number; quotation_id: number | null; reference: string }
+      | undefined;
+    assert.ok(invStillIntact);
+    assert.equal(invStillIntact.quotation_id, convertedQuotationId);
+  });
 });

@@ -23,6 +23,7 @@ export async function apiRequest<T>(
 
   const response = await fetch(path, {
     ...options,
+    cache: options.cache ?? 'no-store',
     headers,
     credentials: 'include',
   });

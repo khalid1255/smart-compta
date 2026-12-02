@@ -156,6 +156,12 @@ function sendPdfBuffer(
 export function createQuotationsRouter(): Router {
   const router = Router();
 
+  router.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
+
   // ================= ADMIN QUOTATION ROUTES =================
   router.get('/admin/quotations', requireAdmin, (req, res) => {
     const companyIdParam = Number(req.query.companyId || 0);
@@ -408,13 +414,17 @@ export function createQuotationsRouter(): Router {
 
     const actor = getAdminActor(req);
     try {
-      deleteDraftQuotation({
+      const deleted = deleteDraftQuotation({
         quotationId: id,
         actorId: actor.id,
         actorLabel: actor.label,
         ipAddress: getClientIp(req),
       });
-      res.json({ ok: true });
+      res.json({
+        ok: true,
+        deletedId: deleted.deletedId,
+        reference: deleted.reference,
+      });
     } catch (err) {
       if (err instanceof QuotationServiceError) {
         res.status(err.statusCode).json({ error: err.message });

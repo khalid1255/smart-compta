@@ -1212,6 +1212,18 @@ export function changeQuotationStatus(params: {
     throw new QuotationServiceError('Devis introuvable.', 404);
   }
 
+  if (params.status === 'Brouillon' && existing.status !== 'Brouillon') {
+    const linkedInvoice = db
+      .prepare('SELECT id, reference FROM invoices WHERE quotation_id = ? LIMIT 1')
+      .get(params.quotationId) as { id: number; reference: string } | undefined;
+    if (linkedInvoice) {
+      throw new QuotationServiceError(
+        `Impossible de repasser en Brouillon : ce devis est déjà lié à la facture ${linkedInvoice.reference}.`,
+        409
+      );
+    }
+  }
+
   db.prepare(
     `UPDATE quotations
      SET status = ?,
@@ -1451,7 +1463,7 @@ export function deleteDraftQuotation(params: {
   actorId: number | null;
   actorLabel: string;
   ipAddress: string | null;
-}): void {
+}): { deletedId: number; reference: string } {
   const db = getDb();
   const existing = db
     .prepare('SELECT id, company_id, reference, status FROM quotations WHERE id = ?')
@@ -1470,11 +1482,41 @@ export function deleteDraftQuotation(params: {
     );
   }
 
+  const linkedInvoice = db
+    .prepare('SELECT id, reference FROM invoices WHERE quotation_id = ? LIMIT 1')
+    .get(params.quotationId) as { id: number; reference: string } | undefined;
+
+  if (linkedInvoice) {
+    throw new QuotationServiceError(
+      `Suppression impossible : ce devis est lié à la facture ${linkedInvoice.reference}.`,
+      409
+    );
+  }
+
   db.transaction(() => {
     db.prepare('DELETE FROM quotation_items WHERE quotation_id = ?').run(
       params.quotationId
     );
-    db.prepare('DELETE FROM quotations WHERE id = ?').run(params.quotationId);
+    const deleteResult = db
+      .prepare("DELETE FROM quotations WHERE id = ? AND status = 'Brouillon'")
+      .run(params.quotationId);
+
+    if (deleteResult.changes !== 1) {
+      throw new QuotationServiceError(
+        'La suppression du devis a échoué : aucun enregistrement supprimé.',
+        409
+      );
+    }
+
+    const stillPresent = db
+      .prepare('SELECT id FROM quotations WHERE id = ?')
+      .get(params.quotationId);
+    if (stillPresent) {
+      throw new QuotationServiceError(
+        'La suppression du devis n’a pas pu être confirmée en base de données.',
+        500
+      );
+    }
   })();
 
   recordAuditLog({
@@ -1490,4 +1532,9 @@ export function deleteDraftQuotation(params: {
     },
     ipAddress: params.ipAddress,
   });
+
+  return {
+    deletedId: existing.id,
+    reference: existing.reference,
+  };
 }
