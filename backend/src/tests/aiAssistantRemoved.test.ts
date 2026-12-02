@@ -135,11 +135,15 @@ describe('SMART COMPTA — Suppression définitive de l’Assistant Comptable IA
       { method: 'GET', path: '/api/ai/conversations/1' },
       { method: 'DELETE', path: '/api/ai/conversations/1' },
       { method: 'POST', path: '/api/ai/conversations/1/messages', body: { message: 'Bonjour' } },
+      { method: 'GET', path: '/api/ai/suggestions' },
+      { method: 'POST', path: '/api/ai/attachments', body: {} },
       { method: 'GET', path: '/api/admin/ai/settings' },
       { method: 'PUT', path: '/api/admin/ai/settings', body: { dailyUsageLimit: 50 } },
+      { method: 'GET', path: '/api/admin/ai/quotas' },
       { method: 'GET', path: '/api/admin/ai/conversations' },
       { method: 'GET', path: '/api/admin/ai/usage' },
       { method: 'GET', path: '/api/client/ai/status' },
+      { method: 'GET', path: '/api/client/ai/usage' },
       { method: 'GET', path: '/api/client/ai/conversations' },
       { method: 'POST', path: '/api/client/ai/conversations', body: { message: 'TVA' } },
       { method: 'GET', path: '/api/assistant/status' },
@@ -171,23 +175,39 @@ describe('SMART COMPTA — Suppression définitive de l’Assistant Comptable IA
     assert.equal(pkg.dependencies?.['@google/genai'], undefined);
     assert.equal(pkg.devDependencies?.['@google/genai'], undefined);
 
-    const envExample = fs.readFileSync(path.join(rootDir, '.env.example'), 'utf8');
-    assert.equal(/gemini/i.test(envExample), false);
-
-    const metadata = fs.readFileSync(path.join(rootDir, 'metadata.json'), 'utf8');
-    assert.equal(/gemini/i.test(metadata), false);
+    for (const relPath of [
+      '.env.example',
+      'metadata.json',
+      'fly.toml',
+      'Dockerfile',
+      'index.html',
+      'server.ts',
+    ]) {
+      const content = fs.readFileSync(path.join(rootDir, relPath), 'utf8');
+      assert.equal(
+        /gemini|@google\/genai|aiAssistant|ai-assistant|Assistant Comptable/i.test(content),
+        false,
+        `Unexpected AI/Gemini reference in ${relPath}`
+      );
+    }
 
     const appTs = fs.readFileSync(path.join(rootDir, 'backend/src/app.ts'), 'utf8');
     assert.equal(/ai\.routes|aiRouter|assistant/i.test(appTs), false);
 
-    const frontendApp = fs.readFileSync(path.join(rootDir, 'frontend/src/App.tsx'), 'utf8');
-    assert.equal(/AiAssistant|ai-assistant|Assistant Comptable/i.test(frontendApp), false);
-
-    const layoutTsx = fs.readFileSync(
-      path.join(rootDir, 'frontend/src/components/Layout.tsx'),
-      'utf8'
-    );
-    assert.equal(/ai-assistant|Assistant Comptable/i.test(layoutTsx), false);
+    for (const relPath of [
+      'frontend/src/App.tsx',
+      'frontend/src/components/Layout.tsx',
+      'frontend/src/pages/AdminSettingsPage.tsx',
+      'frontend/src/pages/AdminDashboardPage.tsx',
+      'frontend/src/pages/ClientPortalPage.tsx',
+    ]) {
+      const content = fs.readFileSync(path.join(rootDir, relPath), 'utf8');
+      assert.equal(
+        /AiAssistant|ai-assistant|Assistant Comptable|gemini|@google\/genai/i.test(content),
+        false,
+        `Unexpected AI UI reference in ${relPath}`
+      );
+    }
   });
 
   it('3. Les paramètres, santé et endpoints métier restent intacts sans fuite de config IA et sans suppression de tables SQLite', async () => {
