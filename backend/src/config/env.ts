@@ -27,8 +27,6 @@ export interface AppConfig {
   adminPasswordEnv: string;
   appUrl: string;
   maxUploadSizeBytes: number;
-  geminiApiKey: string;
-  geminiModel: string;
   googleClientId: string;
   googleClientSecret: string;
   googleOauthRedirectUri: string;
@@ -267,12 +265,6 @@ export function getAppConfig(): AppConfig {
       : path.join(path.dirname(dbPath), 'backups');
   const maxMb = Math.max(1, Number(process.env.MAX_UPLOAD_SIZE_MB || 10));
 
-  const rawGeminiKey = (process.env.GEMINI_API_KEY || '').trim();
-  const geminiApiKey =
-    rawGeminiKey === 'MY_GEMINI_API_KEY' ? '' : rawGeminiKey;
-  const geminiModel =
-    (process.env.GEMINI_MODEL || '').trim() || 'gemini-4-hydrogen';
-
   const rawAppUrl = (process.env.APP_URL || '').trim();
   const appUrl =
     rawAppUrl === 'MY_APP_URL' ? '' : rawAppUrl.replace(/\/+$/, '');
@@ -313,8 +305,6 @@ export function getAppConfig(): AppConfig {
     maxUploadSizeBytes: Number(
       process.env.MAX_UPLOAD_SIZE_BYTES || maxMb * 1024 * 1024
     ),
-    geminiApiKey,
-    geminiModel,
     googleClientId,
     googleClientSecret,
     googleOauthRedirectUri,

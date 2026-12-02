@@ -10,7 +10,6 @@ import {
   FileSpreadsheet,
   Wallet,
   Receipt,
-  Bot,
   Bell,
   LogOut,
   Menu,
@@ -30,7 +29,6 @@ export interface NavItem {
     | 'quotations'
     | 'finance'
     | 'invoices'
-    | 'assistant'
     | 'audit'
     | 'company';
 }
@@ -69,9 +67,6 @@ function NavIcon({ icon }: { icon: NavItem['icon'] }) {
   }
   if (icon === 'invoices') {
     return <Receipt className="h-4 w-4 shrink-0" aria-hidden="true" />;
-  }
-  if (icon === 'assistant') {
-    return <Bot className="h-4 w-4 shrink-0" aria-hidden="true" />;
   }
   if (icon === 'audit') {
     return <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />;

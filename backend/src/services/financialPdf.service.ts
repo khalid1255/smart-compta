@@ -23,6 +23,8 @@ const COLORS = {
   white: '#FFFFFF',
 };
 
+const PAGE_TOP_Y = 44;
+
 function formatMadPdf(amount: number, currencyLabel = 'DH'): string {
   const fixed = amount.toFixed(2);
   const [intPart, decPart] = fixed.split('.');
@@ -52,6 +54,51 @@ function parseSafeLogoBuffer(logoUrl: string | null | undefined): Buffer | null 
   }
 }
 
+function splitTextToFitLines(
+  doc: PDFKit.PDFDocument,
+  text: string,
+  width: number
+): string[] {
+  const paragraphs = text.split(/\r?\n/);
+  const lines: string[] = [];
+
+  for (const para of paragraphs) {
+    if (!para.trim()) {
+      lines.push('');
+      continue;
+    }
+    const words = para.split(/\s+/);
+    let current = '';
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (doc.widthOfString(candidate) <= width) {
+        current = candidate;
+      } else {
+        if (current) {
+          lines.push(current);
+          current = word;
+        } else {
+          let chunk = '';
+          for (const ch of word) {
+            if (doc.widthOfString(chunk + ch) <= width) {
+              chunk += ch;
+            } else {
+              if (chunk) lines.push(chunk);
+              chunk = ch;
+            }
+          }
+          current = chunk;
+        }
+      }
+    }
+    if (current) {
+      lines.push(current);
+    }
+  }
+
+  return lines;
+}
+
 interface PdfContext {
   doc: PDFKit.PDFDocument;
   FONT_REGULAR: string;
@@ -61,6 +108,7 @@ interface PdfContext {
   pageHeight: number;
   margin: number;
   contentWidth: number;
+  contentBottomLimit: number;
 }
 
 function createStyledPdfDoc(meta: {
@@ -103,6 +151,7 @@ function createStyledPdfDoc(meta: {
   const pageHeight = doc.page.height;
   const margin = 40;
   const contentWidth = pageWidth - margin * 2;
+  const contentBottomLimit = pageHeight - 62; // Safely above footer divider (pageHeight - 52) & PDFKit maxY (pageHeight - 40)
 
   return {
     doc,
@@ -116,6 +165,7 @@ function createStyledPdfDoc(meta: {
       pageHeight,
       margin,
       contentWidth,
+      contentBottomLimit,
     },
   };
 }
@@ -149,12 +199,15 @@ function drawCabinetHeader(
       cabinetTextX = margin + 62;
     }
 
+    const cabinetName = settings.cabinetName || 'SMART COMPTA';
+    doc.font(FONT_BOLD).fontSize(15);
+    const cabinetNameHeight = doc.heightOfString(cabinetName, { width: 245 });
     doc
-      .font(FONT_BOLD)
-      .fontSize(15)
       .fillColor(COLORS.white)
-      .text(settings.cabinetName || 'SMART COMPTA', cabinetTextX, 24, {
+      .text(cabinetName, cabinetTextX, 24, {
         width: 245,
+        height: 40,
+        ellipsis: true,
       });
 
     const lines: string[] = [];
@@ -173,13 +226,16 @@ function drawCabinetHeader(
       lines.push(taxIds.join(' · '));
     }
 
+    const metaY = Math.min(64, Math.max(46, 24 + Math.min(cabinetNameHeight, 36) + 4));
     doc
       .font(FONT_REGULAR)
       .fontSize(8)
       .fillColor('#CBD5E1')
-      .text(lines.join('\n'), cabinetTextX, 46, {
+      .text(lines.join('\n'), cabinetTextX, metaY, {
         width: 255,
+        height: Math.max(20, 108 - metaY),
         lineGap: 2,
+        ellipsis: true,
       });
   }
 
@@ -232,7 +288,7 @@ function applyPageFooters(
   finSettings: FinancialSettingsDto,
   docLabel: string
 ): void {
-  const { doc, FONT_REGULAR, margin, contentWidth, pageHeight } = ctx;
+  const { doc, FONT_REGULAR, FONT_MONO, margin, contentWidth, pageHeight } = ctx;
   const range = doc.bufferedPageRange();
   const cabinetLegal = [
     settings.cabinetName,
@@ -241,12 +297,20 @@ function applyPageFooters(
     settings.rcNumber ? `RC ${settings.rcNumber}` : null,
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(' · ')
+    .replace(/\s+/g, ' ')
+    .trim();
 
-  const extraFooter = finSettings.defaultPdfFooter || settings.legalNotice || '';
+  const extraFooter = (finSettings.defaultPdfFooter || settings.legalNotice || '')
+    .replace(/\s+/g, ' ')
+    .trim();
 
   for (let i = 0; i < range.count; i++) {
     doc.switchToPage(range.start + i);
+    // Temporarily clear bottom margin so writing footer coordinates never triggers PDFKit auto-pagination
+    const prevBottomMargin = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+
     const footerY = pageHeight - 44;
     doc
       .moveTo(margin, footerY - 8)
@@ -263,6 +327,8 @@ function applyPageFooters(
         .text(extraFooter.slice(0, 140), margin, footerY - 3, {
           width: contentWidth,
           align: 'center',
+          ellipsis: true,
+          lineBreak: false,
         });
     }
 
@@ -271,19 +337,23 @@ function applyPageFooters(
       .fontSize(7.5)
       .fillColor(COLORS.slate500)
       .text(cabinetLegal || docLabel, margin, footerY + 10, {
-        width: contentWidth - 80,
+        width: contentWidth - 85,
+        ellipsis: true,
+        lineBreak: false,
       });
 
     doc
-      .font(FONT_REGULAR)
+      .font(FONT_MONO)
       .fontSize(7.5)
       .fillColor(COLORS.slate500)
       .text(
         `Page ${i + 1} / ${range.count}`,
         margin + contentWidth - 80,
         footerY + 10,
-        { width: 80, align: 'right' }
+        { width: 80, align: 'right', lineBreak: false }
       );
+
+    doc.page.margins.bottom = prevBottomMargin;
   }
 }
 
@@ -320,9 +390,16 @@ export async function generateInvoicePdfBuffer(
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    const { FONT_REGULAR, FONT_BOLD, FONT_MONO, margin, contentWidth, pageHeight } =
-      ctx;
-    const currency = finSettings.currencyDisplay === 'MAD' ? 'DH' : finSettings.currencyDisplay;
+    const {
+      FONT_REGULAR,
+      FONT_BOLD,
+      FONT_MONO,
+      margin,
+      contentWidth,
+      contentBottomLimit,
+    } = ctx;
+    const currency =
+      finSettings.currencyDisplay === 'MAD' ? 'DH' : finSettings.currencyDisplay;
 
     const paymentStatusLabel =
       invoice.paymentStatus ||
@@ -341,7 +418,7 @@ export async function generateInvoicePdfBuffer(
       `Règlement : ${paymentStatusLabel}`,
     ]);
 
-    // Client box
+    // Client box (dynamic height so wrapped names/addresses never overlap or clip)
     let y = 132;
     const snap = invoice.clientSnapshot;
     const clientLines: string[] = [];
@@ -355,8 +432,26 @@ export async function generateInvoicePdfBuffer(
     if (snap.phone || snap.email) {
       clientLines.push([snap.phone, snap.email].filter(Boolean).join(' · '));
     }
+    const clientText = clientLines.join('\n');
 
-    const boxHeight = Math.max(82, 34 + clientLines.length * 12);
+    doc.font(FONT_BOLD).fontSize(11);
+    const companyNameH = doc.heightOfString(snap.companyName, {
+      width: contentWidth - 24,
+    });
+    doc.font(FONT_REGULAR).fontSize(8.5);
+    const clientLinesH = clientText
+      ? doc.heightOfString(clientText, {
+          width: contentWidth - 24,
+          lineGap: 2,
+        })
+      : 0;
+
+    const clientDetailsTopOffset = 23 + companyNameH + 4;
+    const boxHeight = Math.max(
+      82,
+      clientDetailsTopOffset + clientLinesH + 10
+    );
+
     doc
       .roundedRect(margin, y, contentWidth, boxHeight, 4)
       .lineWidth(0.75)
@@ -373,18 +468,29 @@ export async function generateInvoicePdfBuffer(
       .font(FONT_BOLD)
       .fontSize(11)
       .fillColor(COLORS.navy)
-      .text(snap.companyName, margin + 12, y + 23, { width: contentWidth - 24 });
-
-    doc
-      .font(FONT_REGULAR)
-      .fontSize(8.5)
-      .fillColor(COLORS.slate700)
-      .text(clientLines.join('\n'), margin + 12, y + 39, {
+      .text(snap.companyName, margin + 12, y + 23, {
         width: contentWidth - 24,
-        lineGap: 2,
       });
 
+    if (clientText) {
+      doc
+        .font(FONT_REGULAR)
+        .fontSize(8.5)
+        .fillColor(COLORS.slate700)
+        .text(clientText, margin + 12, y + clientDetailsTopOffset, {
+          width: contentWidth - 24,
+          lineGap: 2,
+        });
+    }
+
     y += boxHeight + 18;
+
+    let currentPageIdx = 0;
+    const addNewPage = (): number => {
+      doc.addPage();
+      currentPageIdx += 1;
+      return PAGE_TOP_Y;
+    };
 
     // Items table header
     const colLabelW = 225;
@@ -392,7 +498,8 @@ export async function generateInvoicePdfBuffer(
     const colPuW = 75;
     const colDiscW = 45;
     const colTvaW = 45;
-    const colTotalW = contentWidth - (colLabelW + colQtyW + colPuW + colDiscW + colTvaW);
+    const colTotalW =
+      contentWidth - (colLabelW + colQtyW + colPuW + colDiscW + colTvaW);
 
     const drawTableHeader = (topY: number) => {
       doc.rect(margin, topY, contentWidth, 22).fill(COLORS.navy);
@@ -428,20 +535,23 @@ export async function generateInvoicePdfBuffer(
 
     y = drawTableHeader(y);
 
+    const maxItemRowH = contentBottomLimit - (PAGE_TOP_Y + 22);
     const items = invoice.items || [];
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
+      doc.font(FONT_BOLD).fontSize(8.5);
+      const labelHeight = doc.heightOfString(it.label, {
+        width: colLabelW - 12,
+      });
+      doc.font(FONT_REGULAR).fontSize(7.5);
       const descHeight = it.description
-        ? doc
-            .font(FONT_REGULAR)
-            .fontSize(7.5)
-            .heightOfString(it.description, { width: colLabelW - 12 }) + 4
+        ? doc.heightOfString(it.description, { width: colLabelW - 12 }) + 2
         : 0;
-      const rowHeight = Math.max(24, 16 + descHeight + 6);
+      const rawRowHeight = Math.max(24, labelHeight + descHeight + 12);
+      const rowHeight = Math.min(rawRowHeight, maxItemRowH);
 
-      if (y + rowHeight > pageHeight - 170) {
-        doc.addPage();
-        y = drawTableHeader(40);
+      if (y + rowHeight > contentBottomLimit) {
+        y = drawTableHeader(addNewPage());
       }
 
       if (i % 2 === 1) {
@@ -452,14 +562,22 @@ export async function generateInvoicePdfBuffer(
         .font(FONT_BOLD)
         .fontSize(8.5)
         .fillColor(COLORS.slate900)
-        .text(it.label, margin + 8, y + 6, { width: colLabelW - 12 });
+        .text(it.label, margin + 8, y + 6, {
+          width: colLabelW - 12,
+          height: rowHeight - 10,
+          ellipsis: rawRowHeight > maxItemRowH,
+        });
 
-      if (it.description) {
+      if (it.description && labelHeight + 14 < rowHeight) {
         doc
           .font(FONT_REGULAR)
           .fontSize(7.5)
           .fillColor(COLORS.slate500)
-          .text(it.description, margin + 8, y + 18, { width: colLabelW - 12 });
+          .text(it.description, margin + 8, y + 8 + labelHeight, {
+            width: colLabelW - 12,
+            height: Math.max(10, rowHeight - labelHeight - 12),
+            ellipsis: rawRowHeight > maxItemRowH,
+          });
       }
 
       doc
@@ -469,22 +587,24 @@ export async function generateInvoicePdfBuffer(
         .text(String(it.quantity), margin + colLabelW, y + 7, {
           width: colQtyW - 4,
           align: 'right',
+          lineBreak: false,
         })
         .text(formatMadPdf(it.unitPrice, currency), margin + colLabelW + colQtyW, y + 7, {
           width: colPuW - 4,
           align: 'right',
+          lineBreak: false,
         })
         .text(
           it.discountPercent > 0 ? `${it.discountPercent}%` : '—',
           margin + colLabelW + colQtyW + colPuW,
           y + 7,
-          { width: colDiscW - 4, align: 'right' }
+          { width: colDiscW - 4, align: 'right', lineBreak: false }
         )
         .text(
           it.isTvaExempt ? 'Exon.' : `${it.tvaRate}%`,
           margin + colLabelW + colQtyW + colPuW + colDiscW,
           y + 7,
-          { width: colTvaW - 4, align: 'right' }
+          { width: colTvaW - 4, align: 'right', lineBreak: false }
         )
         .font(FONT_BOLD)
         .fillColor(COLORS.slate900)
@@ -492,7 +612,7 @@ export async function generateInvoicePdfBuffer(
           formatMadPdf(it.lineHt, currency),
           margin + colLabelW + colQtyW + colPuW + colDiscW + colTvaW,
           y + 7,
-          { width: colTotalW - 8, align: 'right' }
+          { width: colTotalW - 8, align: 'right', lineBreak: false }
         );
 
       doc
@@ -506,20 +626,20 @@ export async function generateInvoicePdfBuffer(
     }
 
     if (invoice.additionalFees > 0) {
-      if (y + 24 > pageHeight - 170) {
-        doc.addPage();
-        y = drawTableHeader(40);
+      const feeLabel = invoice.additionalFeesLabel || 'Frais additionnels';
+      doc.font(FONT_BOLD).fontSize(8.5);
+      const feeLabelH = doc.heightOfString(feeLabel, {
+        width: colLabelW - 12,
+      });
+      const feeRowH = Math.max(24, feeLabelH + 12);
+      if (y + feeRowH > contentBottomLimit) {
+        y = drawTableHeader(addNewPage());
       }
       doc
         .font(FONT_BOLD)
         .fontSize(8.5)
         .fillColor(COLORS.slate900)
-        .text(
-          invoice.additionalFeesLabel || 'Frais additionnels',
-          margin + 8,
-          y + 7,
-          { width: colLabelW - 12 }
-        );
+        .text(feeLabel, margin + 8, y + 7, { width: colLabelW - 12 });
       doc
         .font(FONT_MONO)
         .fontSize(8)
@@ -527,16 +647,18 @@ export async function generateInvoicePdfBuffer(
         .text('1', margin + colLabelW, y + 7, {
           width: colQtyW - 4,
           align: 'right',
+          lineBreak: false,
         })
         .text(
           formatMadPdf(invoice.additionalFees, currency),
           margin + colLabelW + colQtyW,
           y + 7,
-          { width: colPuW - 4, align: 'right' }
+          { width: colPuW - 4, align: 'right', lineBreak: false }
         )
         .text('—', margin + colLabelW + colQtyW + colPuW, y + 7, {
           width: colDiscW - 4,
           align: 'right',
+          lineBreak: false,
         })
         .text(
           invoice.additionalFeesIsTvaExempt
@@ -544,86 +666,25 @@ export async function generateInvoicePdfBuffer(
             : `${invoice.additionalFeesTvaRate}%`,
           margin + colLabelW + colQtyW + colPuW + colDiscW,
           y + 7,
-          { width: colTvaW - 4, align: 'right' }
+          { width: colTvaW - 4, align: 'right', lineBreak: false }
         )
         .font(FONT_BOLD)
         .text(
           formatMadPdf(invoice.additionalFees, currency),
           margin + colLabelW + colQtyW + colPuW + colDiscW + colTvaW,
           y + 7,
-          { width: colTotalW - 8, align: 'right' }
+          { width: colTotalW - 8, align: 'right', lineBreak: false }
         );
-      y += 24;
+      doc
+        .moveTo(margin, y + feeRowH)
+        .lineTo(margin + contentWidth, y + feeRowH)
+        .lineWidth(0.5)
+        .strokeColor(COLORS.slate200)
+        .stroke();
+      y += feeRowH;
     }
 
-    // Totals + Payment summary
-    y += 14;
-    if (y > pageHeight - 210) {
-      doc.addPage();
-      y = 40;
-    }
-
-    const leftWidth = 265;
-    const rightX = margin + leftWidth + 20;
-    const rightW = contentWidth - leftWidth - 20;
-
-    let leftY = y;
-    if (invoice.paymentTerms) {
-      doc
-        .font(FONT_BOLD)
-        .fontSize(8.5)
-        .fillColor(COLORS.navy)
-        .text('Modalités de règlement :', margin, leftY);
-      leftY += 12;
-      doc
-        .font(FONT_REGULAR)
-        .fontSize(8)
-        .fillColor(COLORS.slate700)
-        .text(invoice.paymentTerms, margin, leftY, { width: leftWidth });
-      leftY += doc.heightOfString(invoice.paymentTerms, { width: leftWidth }) + 10;
-    }
-
-    if (
-      finSettings.showBankDetailsOnInvoice &&
-      (finSettings.bankName || finSettings.bankRib || finSettings.bankIban)
-    ) {
-      doc
-        .font(FONT_BOLD)
-        .fontSize(8.5)
-        .fillColor(COLORS.navy)
-        .text('Coordonnées bancaires :', margin, leftY);
-      leftY += 12;
-      const bankLines = [
-        finSettings.bankName ? `Banque : ${finSettings.bankName}` : null,
-        finSettings.bankRib ? `RIB : ${finSettings.bankRib}` : null,
-        finSettings.bankIban ? `IBAN : ${finSettings.bankIban}` : null,
-        finSettings.bankSwift ? `SWIFT / BIC : ${finSettings.bankSwift}` : null,
-      ].filter(Boolean);
-      const bankStr = bankLines.join('\n');
-      doc
-        .font(FONT_MONO)
-        .fontSize(7.5)
-        .fillColor(COLORS.slate700)
-        .text(bankStr, margin, leftY, { width: leftWidth, lineGap: 1.5 });
-      leftY += doc.heightOfString(bankStr, { width: leftWidth }) + 10;
-    }
-
-    if (invoice.observations) {
-      doc
-        .font(FONT_BOLD)
-        .fontSize(8.5)
-        .fillColor(COLORS.navy)
-        .text('Observations :', margin, leftY);
-      leftY += 12;
-      doc
-        .font(FONT_REGULAR)
-        .fontSize(8)
-        .fillColor(COLORS.slate700)
-        .text(invoice.observations, margin, leftY, { width: leftWidth });
-      leftY += doc.heightOfString(invoice.observations, { width: leftWidth }) + 10;
-    }
-
-    // Summary box on right
+    // Build Summary box + Left column blocks and measure exact heights before placing
     const summaryRows: Array<{
       label: string;
       value: string;
@@ -672,6 +733,78 @@ export async function generateInvoicePdfBuffer(
     });
 
     const boxH = summaryRows.length * 19 + 14;
+    const leftWidth = 265;
+    const rightX = margin + leftWidth + 20;
+    const rightW = contentWidth - leftWidth - 20;
+
+    interface LeftBlock {
+      title: string;
+      text: string;
+      font: string;
+      fontSize: number;
+      lineGap: number;
+    }
+    const leftBlocks: LeftBlock[] = [];
+    if (invoice.paymentTerms) {
+      leftBlocks.push({
+        title: 'Modalités de règlement :',
+        text: invoice.paymentTerms,
+        font: FONT_REGULAR,
+        fontSize: 8,
+        lineGap: 0,
+      });
+    }
+    if (
+      finSettings.showBankDetailsOnInvoice &&
+      (finSettings.bankName || finSettings.bankRib || finSettings.bankIban)
+    ) {
+      const bankLines = [
+        finSettings.bankName ? `Banque : ${finSettings.bankName}` : null,
+        finSettings.bankRib ? `RIB : ${finSettings.bankRib}` : null,
+        finSettings.bankIban ? `IBAN : ${finSettings.bankIban}` : null,
+        finSettings.bankSwift ? `SWIFT / BIC : ${finSettings.bankSwift}` : null,
+      ].filter(Boolean);
+      leftBlocks.push({
+        title: 'Coordonnées bancaires :',
+        text: bankLines.join('\n'),
+        font: FONT_MONO,
+        fontSize: 7.5,
+        lineGap: 1.5,
+      });
+    }
+    if (invoice.observations) {
+      leftBlocks.push({
+        title: 'Observations :',
+        text: invoice.observations,
+        font: FONT_REGULAR,
+        fontSize: 8,
+        lineGap: 0,
+      });
+    }
+
+    let totalLeftH = 0;
+    for (const blk of leftBlocks) {
+      doc.font(blk.font).fontSize(blk.fontSize);
+      const textH = doc.heightOfString(blk.text, {
+        width: leftWidth,
+        lineGap: blk.lineGap,
+      });
+      totalLeftH += 12 + textH + 10;
+    }
+
+    const maxPageBodyHeight = contentBottomLimit - PAGE_TOP_Y;
+    const neededTotalsH =
+      totalLeftH <= maxPageBodyHeight ? Math.max(boxH, totalLeftH) : boxH;
+
+    y += 14;
+    if (y + neededTotalsH > contentBottomLimit) {
+      y = addNewPage();
+    }
+
+    const totalsPageIdx = currentPageIdx;
+    const totalsBottomY = y + boxH;
+
+    // Summary box on right
     doc
       .roundedRect(rightX, y, rightW, boxH, 4)
       .lineWidth(0.75)
@@ -690,7 +823,8 @@ export async function generateInvoicePdfBuffer(
           .stroke();
       }
       const valueColor =
-        sr.accent === 'paid' || (sr.accent === 'status' && paymentStatusLabel === 'Payée')
+        sr.accent === 'paid' ||
+        (sr.accent === 'status' && paymentStatusLabel === 'Payée')
           ? COLORS.emerald700
           : sr.bold
             ? COLORS.navy
@@ -700,7 +834,10 @@ export async function generateInvoicePdfBuffer(
         .font(sr.bold ? FONT_BOLD : FONT_REGULAR)
         .fontSize(sr.bold ? 8.8 : 8.1)
         .fillColor(sr.bold ? COLORS.navy : COLORS.slate700)
-        .text(sr.label, rightX + 10, sy, { width: rightW * 0.54 });
+        .text(sr.label, rightX + 10, sy, {
+          width: rightW * 0.54,
+          lineBreak: false,
+        });
       doc
         .font(sr.bold ? FONT_BOLD : FONT_MONO)
         .fontSize(sr.bold ? 8.8 : 8.1)
@@ -708,17 +845,96 @@ export async function generateInvoicePdfBuffer(
         .text(sr.value, rightX + rightW * 0.52, sy, {
           width: rightW * 0.48 - 10,
           align: 'right',
+          lineBreak: false,
         });
       sy += 19;
     }
 
+    // Left column blocks (paginated cleanly if observations are multi-page)
+    let leftY = y;
+    for (const blk of leftBlocks) {
+      doc.font(blk.font).fontSize(blk.fontSize);
+      const textH = doc.heightOfString(blk.text, {
+        width: leftWidth,
+        lineGap: blk.lineGap,
+      });
+      const fullBlkH = 12 + textH + 10;
+
+      if (leftY + fullBlkH <= contentBottomLimit) {
+        doc
+          .font(FONT_BOLD)
+          .fontSize(8.5)
+          .fillColor(COLORS.navy)
+          .text(blk.title, margin, leftY);
+        leftY += 12;
+        doc
+          .font(blk.font)
+          .fontSize(blk.fontSize)
+          .fillColor(COLORS.slate700)
+          .text(blk.text, margin, leftY, {
+            width: leftWidth,
+            lineGap: blk.lineGap,
+          });
+        leftY += textH + 10;
+      } else if (fullBlkH <= maxPageBodyHeight) {
+        leftY = addNewPage();
+        doc
+          .font(FONT_BOLD)
+          .fontSize(8.5)
+          .fillColor(COLORS.navy)
+          .text(blk.title, margin, leftY);
+        leftY += 12;
+        doc
+          .font(blk.font)
+          .fontSize(blk.fontSize)
+          .fillColor(COLORS.slate700)
+          .text(blk.text, margin, leftY, {
+            width: leftWidth,
+            lineGap: blk.lineGap,
+          });
+        leftY += textH + 10;
+      } else {
+        if (leftY + 26 > contentBottomLimit) {
+          leftY = addNewPage();
+        }
+        doc
+          .font(FONT_BOLD)
+          .fontSize(8.5)
+          .fillColor(COLORS.navy)
+          .text(blk.title, margin, leftY);
+        leftY += 12;
+
+        doc.font(blk.font).fontSize(blk.fontSize);
+        const lineStep = doc.currentLineHeight(false) + blk.lineGap;
+        const wrappedLines = splitTextToFitLines(doc, blk.text, leftWidth);
+        for (const line of wrappedLines) {
+          if (leftY + lineStep > contentBottomLimit) {
+            leftY = addNewPage();
+          }
+          if (line.length > 0) {
+            doc
+              .font(blk.font)
+              .fontSize(blk.fontSize)
+              .fillColor(COLORS.slate700)
+              .text(line, margin, leftY, { width: leftWidth, lineBreak: false });
+          }
+          leftY += lineStep;
+        }
+        leftY += 10;
+      }
+    }
+
+    const afterTotalsY =
+      currentPageIdx > totalsPageIdx
+        ? leftY + 8
+        : Math.max(leftY + 8, totalsBottomY + 18);
+
     // Payment history section (active non-voided payments only; never internal Admin notes)
     const activePayments = (invoice.payments || []).filter((p) => !p.isVoided);
     if (activePayments.length > 0) {
-      let py = Math.max(leftY + 8, y + boxH + 18);
-      if (py + 64 > pageHeight - 70) {
-        doc.addPage();
-        py = 40;
+      let py = afterTotalsY;
+      if (py + 58 > contentBottomLimit) {
+        py = addNewPage();
       }
 
       doc
@@ -732,7 +948,8 @@ export async function generateInvoicePdfBuffer(
       const pColReceipt = 108;
       const pColMethod = 120;
       const pColRef = 112;
-      const pColAmount = contentWidth - pColDate - pColReceipt - pColMethod - pColRef;
+      const pColAmount =
+        contentWidth - pColDate - pColReceipt - pColMethod - pColRef;
 
       const drawPaymentsHeader = (topY: number) => {
         doc.rect(margin, topY, contentWidth, 20).fill(COLORS.navyMid);
@@ -741,13 +958,18 @@ export async function generateInvoicePdfBuffer(
           .fontSize(7.6)
           .fillColor(COLORS.white)
           .text('Date', margin + 8, topY + 6, { width: pColDate - 8 })
-          .text('N° Reçu', margin + pColDate, topY + 6, { width: pColReceipt - 6 })
+          .text('N° Reçu', margin + pColDate, topY + 6, {
+            width: pColReceipt - 6,
+          })
           .text('Mode de paiement', margin + pColDate + pColReceipt, topY + 6, {
             width: pColMethod - 6,
           })
-          .text('Référence', margin + pColDate + pColReceipt + pColMethod, topY + 6, {
-            width: pColRef - 6,
-          })
+          .text(
+            'Référence',
+            margin + pColDate + pColReceipt + pColMethod,
+            topY + 6,
+            { width: pColRef - 6 }
+          )
           .text(
             'Montant',
             margin + pColDate + pColReceipt + pColMethod + pColRef,
@@ -759,16 +981,23 @@ export async function generateInvoicePdfBuffer(
 
       py = drawPaymentsHeader(py);
 
-      const orderedPayments = [...activePayments].sort((a, b) =>
-        a.paymentDate.localeCompare(b.paymentDate) || a.id - b.id
+      const orderedPayments = [...activePayments].sort(
+        (a, b) => a.paymentDate.localeCompare(b.paymentDate) || a.id - b.id
       );
 
       for (let idx = 0; idx < orderedPayments.length; idx++) {
         const pay = orderedPayments[idx];
-        const rowH = 20;
-        if (py + rowH > pageHeight - 65) {
-          doc.addPage();
-          py = drawPaymentsHeader(40);
+        doc.font(FONT_REGULAR).fontSize(7.8);
+        const methodH = doc.heightOfString(pay.paymentMethod, {
+          width: pColMethod - 6,
+        });
+        doc.font(FONT_MONO).fontSize(7.8);
+        const refText = pay.paymentReference || '—';
+        const refH = doc.heightOfString(refText, { width: pColRef - 6 });
+        const rowH = Math.max(20, Math.max(methodH, refH) + 10);
+
+        if (py + rowH > contentBottomLimit) {
+          py = drawPaymentsHeader(addNewPage());
         }
         if (idx % 2 === 1) {
           doc.rect(margin, py, contentWidth, rowH).fill(COLORS.slate50);
@@ -779,10 +1008,12 @@ export async function generateInvoicePdfBuffer(
           .fillColor(COLORS.slate700)
           .text(formatDateFr(pay.paymentDate), margin + 8, py + 6, {
             width: pColDate - 8,
+            lineBreak: false,
           })
           .fillColor(COLORS.navy)
           .text(pay.receiptReference, margin + pColDate, py + 6, {
             width: pColReceipt - 6,
+            lineBreak: false,
           })
           .font(FONT_REGULAR)
           .fillColor(COLORS.slate700)
@@ -790,19 +1021,16 @@ export async function generateInvoicePdfBuffer(
             width: pColMethod - 6,
           })
           .font(FONT_MONO)
-          .text(
-            pay.paymentReference || '—',
-            margin + pColDate + pColReceipt + pColMethod,
-            py + 6,
-            { width: pColRef - 6 }
-          )
+          .text(refText, margin + pColDate + pColReceipt + pColMethod, py + 6, {
+            width: pColRef - 6,
+          })
           .font(FONT_BOLD)
           .fillColor(COLORS.emerald700)
           .text(
             formatMadPdf(pay.amount, currency),
             margin + pColDate + pColReceipt + pColMethod + pColRef,
             py + 6,
-            { width: pColAmount - 8, align: 'right' }
+            { width: pColAmount - 8, align: 'right', lineBreak: false }
           );
 
         doc
@@ -837,8 +1065,16 @@ export async function generatePaymentReceiptPdfBuffer(
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    const { FONT_REGULAR, FONT_BOLD, FONT_MONO, margin, contentWidth } = ctx;
-    const currency = finSettings.currencyDisplay === 'MAD' ? 'DH' : finSettings.currencyDisplay;
+    const {
+      FONT_REGULAR,
+      FONT_BOLD,
+      FONT_MONO,
+      margin,
+      contentWidth,
+      contentBottomLimit,
+    } = ctx;
+    const currency =
+      finSettings.currencyDisplay === 'MAD' ? 'DH' : finSettings.currencyDisplay;
 
     drawCabinetHeader(
       ctx,
@@ -892,7 +1128,10 @@ export async function generatePaymentReceiptPdfBuffer(
       ['Mode de règlement', payment.paymentMethod],
       ['Référence bancaire / chèque', payment.paymentReference || '—'],
       ['Montant total facture TTC', formatMadPdf(payment.invoiceTotalTtc, currency)],
-      ['Solde restant dû sur facture', formatMadPdf(payment.invoiceRemainingBalance, currency)],
+      [
+        'Solde restant dû sur facture',
+        formatMadPdf(payment.invoiceRemainingBalance, currency),
+      ],
       ['Statut actuel de la facture', payment.invoiceStatus],
     ];
     if (payment.observation) {
@@ -908,8 +1147,17 @@ export async function generatePaymentReceiptPdfBuffer(
 
     for (let i = 0; i < details.length; i++) {
       const [label, val] = details[i];
+      doc.font(FONT_REGULAR).fontSize(8.5);
+      const valH = doc.heightOfString(val, { width: contentWidth - 225 });
+      const rowH = Math.max(24, valH + 14);
+
+      if (y + rowH > contentBottomLimit) {
+        doc.addPage();
+        y = PAGE_TOP_Y;
+      }
+
       if (i % 2 === 0) {
-        doc.rect(margin, y, contentWidth, 24).fill(COLORS.slate50);
+        doc.rect(margin, y, contentWidth, rowH).fill(COLORS.slate50);
       }
       doc
         .font(FONT_BOLD)
@@ -922,25 +1170,27 @@ export async function generatePaymentReceiptPdfBuffer(
         .fillColor(COLORS.slate900)
         .text(val, margin + 215, y + 7, { width: contentWidth - 225 });
       doc
-        .moveTo(margin, y + 24)
-        .lineTo(margin + contentWidth, y + 24)
+        .moveTo(margin, y + rowH)
+        .lineTo(margin + contentWidth, y + rowH)
         .lineWidth(0.5)
         .strokeColor(COLORS.slate200)
         .stroke();
-      y += 24;
+      y += rowH;
     }
 
     y += 28;
+    const noteText = `Document délivré par ${settings.cabinetName || 'SMART COMPTA'} pour valoir justificatif de règlement.`;
+    doc.font(FONT_REGULAR).fontSize(8.5);
+    const noteH = doc.heightOfString(noteText, { width: contentWidth });
+    if (y + noteH > contentBottomLimit) {
+      doc.addPage();
+      y = PAGE_TOP_Y;
+    }
     doc
       .font(FONT_REGULAR)
       .fontSize(8.5)
       .fillColor(COLORS.slate500)
-      .text(
-        `Document délivré par ${settings.cabinetName || 'SMART COMPTA'} pour valoir justificatif de règlement.`,
-        margin,
-        y,
-        { width: contentWidth }
-      );
+      .text(noteText, margin, y, { width: contentWidth });
 
     applyPageFooters(
       ctx,
@@ -975,9 +1225,16 @@ export async function generateClientFeesReportPdfBuffer(
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    const { FONT_REGULAR, FONT_BOLD, FONT_MONO, margin, contentWidth, pageHeight } =
-      ctx;
-    const currency = finSettings.currencyDisplay === 'MAD' ? 'DH' : finSettings.currencyDisplay;
+    const {
+      FONT_REGULAR,
+      FONT_BOLD,
+      FONT_MONO,
+      margin,
+      contentWidth,
+      contentBottomLimit,
+    } = ctx;
+    const currency =
+      finSettings.currencyDisplay === 'MAD' ? 'DH' : finSettings.currencyDisplay;
     const todayIso = new Date().toISOString().slice(0, 10);
     const refLabel = `${finSettings.feeReportPrefix}-${todayIso.slice(0, 4)}`;
 
@@ -1034,10 +1291,13 @@ export async function generateClientFeesReportPdfBuffer(
     } else {
       for (let i = 0; i < fees.length; i++) {
         const fee = fees[i];
-        const rowH = 30;
-        if (y + rowH > pageHeight - 80) {
+        const feeTitle = `${fee.label}${fee.isActive ? '' : ' (Inactif)'}`;
+        doc.font(FONT_BOLD).fontSize(8.2);
+        const labelH = doc.heightOfString(feeTitle, { width: colLabel - 10 });
+        const rowH = Math.max(30, labelH + 14);
+        if (y + rowH > contentBottomLimit) {
           doc.addPage();
-          y = drawHeader(40);
+          y = drawHeader(PAGE_TOP_Y);
         }
         if (i % 2 === 1) {
           doc.rect(margin, y, contentWidth, rowH).fill(COLORS.slate50);
@@ -1046,18 +1306,14 @@ export async function generateClientFeesReportPdfBuffer(
           .font(FONT_BOLD)
           .fontSize(8.2)
           .fillColor(COLORS.slate900)
-          .text(
-            `${fee.label}${fee.isActive ? '' : ' (Inactif)'}`,
-            margin + 8,
-            y + 6,
-            { width: colLabel - 10 }
-          );
+          .text(feeTitle, margin + 8, y + 6, { width: colLabel - 10 });
         doc
           .font(FONT_REGULAR)
           .fontSize(8)
           .fillColor(COLORS.slate700)
           .text(formatFrequencyLabel(fee.billingFrequency), margin + colLabel, y + 9, {
             width: colFreq,
+            lineBreak: false,
           })
           .text(
             `${formatDateFr(fee.startDate)}${fee.endDate ? ` → ${formatDateFr(fee.endDate)}` : ''}`,
@@ -1073,14 +1329,14 @@ export async function generateClientFeesReportPdfBuffer(
             formatMadPdf(fee.amountHt, currency),
             margin + colLabel + colFreq + colPeriod,
             y + 9,
-            { width: colHt - 4, align: 'right' }
+            { width: colHt - 4, align: 'right', lineBreak: false }
           )
           .font(FONT_BOLD)
           .text(
             formatMadPdf(fee.amountTtc, currency),
             margin + colLabel + colFreq + colPeriod + colHt,
             y + 9,
-            { width: colTtc - 8, align: 'right' }
+            { width: colTtc - 8, align: 'right', lineBreak: false }
           );
         doc
           .moveTo(margin, y + rowH)
@@ -1092,7 +1348,12 @@ export async function generateClientFeesReportPdfBuffer(
       }
     }
 
-    applyPageFooters(ctx, settings, finSettings, `État des honoraires - ${company.companyName}`);
+    applyPageFooters(
+      ctx,
+      settings,
+      finSettings,
+      `État des honoraires - ${company.companyName}`
+    );
     doc.end();
   });
 }
@@ -1132,9 +1393,16 @@ export async function generateClientStatementPdfBuffer(
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    const { FONT_REGULAR, FONT_BOLD, FONT_MONO, margin, contentWidth, pageHeight } =
-      ctx;
-    const currency = finSettings.currencyDisplay === 'MAD' ? 'DH' : finSettings.currencyDisplay;
+    const {
+      FONT_REGULAR,
+      FONT_BOLD,
+      FONT_MONO,
+      margin,
+      contentWidth,
+      contentBottomLimit,
+    } = ctx;
+    const currency =
+      finSettings.currencyDisplay === 'MAD' ? 'DH' : finSettings.currencyDisplay;
     const todayIso = new Date().toISOString().slice(0, 10);
     const refLabel = `${finSettings.statementPrefix}-${todayIso.slice(0, 4)}`;
 
@@ -1202,36 +1470,40 @@ export async function generateClientStatementPdfBuffer(
     const cPaid = 64;
     const cRem = contentWidth - cRef - cDate - cDue - cStat - cTtc - cPaid;
 
-    doc.rect(margin, y, contentWidth, 20).fill(COLORS.navy);
-    doc
-      .font(FONT_BOLD)
-      .fontSize(7.5)
-      .fillColor(COLORS.white)
-      .text('Facture', margin + 6, y + 6, { width: cRef })
-      .text('Émission', margin + cRef, y + 6, { width: cDate })
-      .text('Échéance', margin + cRef + cDate, y + 6, { width: cDue })
-      .text('Statut', margin + cRef + cDate + cDue, y + 6, { width: cStat })
-      .text('Total TTC', margin + cRef + cDate + cDue + cStat, y + 6, {
-        width: cTtc - 2,
-        align: 'right',
-      })
-      .text('Payé', margin + cRef + cDate + cDue + cStat + cTtc, y + 6, {
-        width: cPaid - 2,
-        align: 'right',
-      })
-      .text(
-        'Reste',
-        margin + cRef + cDate + cDue + cStat + cTtc + cPaid,
-        y + 6,
-        { width: cRem - 6, align: 'right' }
-      );
-    y += 20;
+    const drawInvoicesHeader = (topY: number) => {
+      doc.rect(margin, topY, contentWidth, 20).fill(COLORS.navy);
+      doc
+        .font(FONT_BOLD)
+        .fontSize(7.5)
+        .fillColor(COLORS.white)
+        .text('Facture', margin + 6, topY + 6, { width: cRef })
+        .text('Émission', margin + cRef, topY + 6, { width: cDate })
+        .text('Échéance', margin + cRef + cDate, topY + 6, { width: cDue })
+        .text('Statut', margin + cRef + cDate + cDue, topY + 6, { width: cStat })
+        .text('Total TTC', margin + cRef + cDate + cDue + cStat, topY + 6, {
+          width: cTtc - 2,
+          align: 'right',
+        })
+        .text('Payé', margin + cRef + cDate + cDue + cStat + cTtc, topY + 6, {
+          width: cPaid - 2,
+          align: 'right',
+        })
+        .text(
+          'Reste',
+          margin + cRef + cDate + cDue + cStat + cTtc + cPaid,
+          topY + 6,
+          { width: cRem - 6, align: 'right' }
+        );
+      return topY + 20;
+    };
+
+    y = drawInvoicesHeader(y);
 
     for (let i = 0; i < activeInvoices.length; i++) {
       const inv = activeInvoices[i];
-      if (y + 22 > pageHeight - 90) {
+      if (y + 22 > contentBottomLimit) {
         doc.addPage();
-        y = 40;
+        y = drawInvoicesHeader(PAGE_TOP_Y);
       }
       if (i % 2 === 1) {
         doc.rect(margin, y, contentWidth, 22).fill(COLORS.slate50);
@@ -1240,38 +1512,47 @@ export async function generateClientStatementPdfBuffer(
         .font(FONT_MONO)
         .fontSize(7.5)
         .fillColor(COLORS.slate900)
-        .text(inv.reference, margin + 6, y + 7, { width: cRef - 4 })
-        .text(formatDateFr(inv.issueDate), margin + cRef, y + 7, { width: cDate })
-        .text(formatDateFr(inv.dueDate), margin + cRef + cDate, y + 7, { width: cDue })
+        .text(inv.reference, margin + 6, y + 7, { width: cRef - 4, lineBreak: false })
+        .text(formatDateFr(inv.issueDate), margin + cRef, y + 7, {
+          width: cDate,
+          lineBreak: false,
+        })
+        .text(formatDateFr(inv.dueDate), margin + cRef + cDate, y + 7, {
+          width: cDue,
+          lineBreak: false,
+        })
         .font(FONT_REGULAR)
-        .text(inv.status, margin + cRef + cDate + cDue, y + 7, { width: cStat })
+        .text(inv.status, margin + cRef + cDate + cDue, y + 7, {
+          width: cStat,
+          lineBreak: false,
+        })
         .font(FONT_MONO)
         .text(
           formatMadPdf(inv.totalTtc, currency),
           margin + cRef + cDate + cDue + cStat,
           y + 7,
-          { width: cTtc - 2, align: 'right' }
+          { width: cTtc - 2, align: 'right', lineBreak: false }
         )
         .text(
           formatMadPdf(inv.amountPaid, currency),
           margin + cRef + cDate + cDue + cStat + cTtc,
           y + 7,
-          { width: cPaid - 2, align: 'right' }
+          { width: cPaid - 2, align: 'right', lineBreak: false }
         )
         .font(FONT_BOLD)
         .text(
           formatMadPdf(inv.remainingBalance, currency),
           margin + cRef + cDate + cDue + cStat + cTtc + cPaid,
           y + 7,
-          { width: cRem - 6, align: 'right' }
+          { width: cRem - 6, align: 'right', lineBreak: false }
         );
       y += 22;
     }
 
     y += 20;
-    if (y > pageHeight - 120) {
+    if (y + 36 > contentBottomLimit) {
       doc.addPage();
-      y = 40;
+      y = PAGE_TOP_Y;
     }
     doc
       .font(FONT_BOLD)
@@ -1289,33 +1570,37 @@ export async function generateClientStatementPdfBuffer(
         .text('Aucun paiement enregistré à ce jour.', margin, y);
     } else {
       for (const p of activePayments) {
-        if (y + 18 > pageHeight - 70) {
+        const payLine = `${formatDateFr(p.paymentDate)} · ${p.receiptReference} (${p.invoiceReference}) · ${p.paymentMethod}${p.paymentReference ? ` [${p.paymentReference}]` : ''}`;
+        doc.font(FONT_MONO).fontSize(8);
+        const lineH = doc.heightOfString(payLine, { width: contentWidth - 110 });
+        const rowH = Math.max(18, lineH + 6);
+        if (y + rowH > contentBottomLimit) {
           doc.addPage();
-          y = 40;
+          y = PAGE_TOP_Y;
         }
         doc
           .font(FONT_MONO)
           .fontSize(8)
           .fillColor(COLORS.slate700)
-          .text(
-            `${formatDateFr(p.paymentDate)} · ${p.receiptReference} (${p.invoiceReference}) · ${p.paymentMethod}${p.paymentReference ? ` [${p.paymentReference}]` : ''}`,
-            margin,
-            y,
-            { width: contentWidth - 110 }
-          )
+          .text(payLine, margin, y, { width: contentWidth - 110 })
           .font(FONT_BOLD)
           .fillColor(COLORS.navy)
           .text(
             formatMadPdf(p.amount, currency),
             margin + contentWidth - 105,
             y,
-            { width: 105, align: 'right' }
+            { width: 105, align: 'right', lineBreak: false }
           );
-        y += 18;
+        y += rowH;
       }
     }
 
-    applyPageFooters(ctx, settings, finSettings, `Relevé client - ${company.companyName}`);
+    applyPageFooters(
+      ctx,
+      settings,
+      finSettings,
+      `Relevé client - ${company.companyName}`
+    );
     doc.end();
   });
 }

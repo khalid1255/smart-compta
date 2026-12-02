@@ -3,11 +3,6 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import multer from 'multer';
 import { z } from 'zod';
 import { requireAdmin } from '../middleware/auth.ts';
-import {
-  getAdminAiUsageStats,
-  getAiSettings,
-  getUserAiStatus,
-} from '../services/aiChat.service.ts';
 import { getAuthStatus } from '../services/auth.service.ts';
 import {
   BackupServiceError,
@@ -133,9 +128,6 @@ export function createAdminToolsRouter(): Router {
     const business = getBusinessSettings();
     const finance = getFinancialSettings();
     const expenseCategories = listExpenseCategories();
-    const aiStatus = getUserAiStatus(req.auth);
-    const aiSettings = getAiSettings();
-    const globalUsage = getAdminAiUsageStats();
     const reminders = listReminderSettings();
     const authStatus = getAuthStatus();
 
@@ -143,13 +135,6 @@ export function createAdminToolsRouter(): Router {
       business,
       finance,
       expenseCategories,
-      ai: {
-        settings: aiSettings,
-        apiKeyConfigured: aiStatus.apiKeyConfigured,
-        modelName: aiStatus.modelName,
-        modelValid: aiStatus.modelValid,
-        globalUsage,
-      },
       reminders,
       security: {
         sessionTtlHours: business.sessionTtlHours,

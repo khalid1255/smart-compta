@@ -10,7 +10,6 @@ import { DeadlinesPage, type DeadlinesSubTab } from './pages/DeadlinesPage';
 import { CataloguePage } from './pages/CataloguePage';
 import { QuotationsPage } from './pages/QuotationsPage';
 import { FinancePage } from './pages/FinancePage';
-import { AssistantPage } from './pages/AssistantPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 import {
   ClientPortalPage,
@@ -26,7 +25,6 @@ const ADMIN_NAV: NavItem[] = [
   { id: 'catalog', label: 'Catalogue & Tarifs', icon: 'catalog' },
   { id: 'quotations', label: 'Devis', icon: 'quotations' },
   { id: 'finance', label: 'Gestion financière', icon: 'finance' },
-  { id: 'assistant', label: 'Assistant IA', icon: 'assistant' },
   { id: 'audit', label: "Journal d'audit", icon: 'audit' },
 ];
 
@@ -46,7 +44,6 @@ type AdminPageId =
   | 'catalog'
   | 'quotations'
   | 'finance'
-  | 'assistant'
   | 'audit';
 
 function AppShell() {
@@ -66,7 +63,6 @@ function AppShell() {
   const [clientTab, setClientTab] = useState<ClientTabId>('overview');
   const [clientDocRubric, setClientDocRubric] =
     useState<ClientGedRubric>('documents');
-  const [clientAiEnabled, setClientAiEnabled] = useState(false);
 
   const refreshUnreadNotifications = useCallback(() => {
     if (session?.role === 'ADMIN') {
@@ -85,20 +81,9 @@ function AppShell() {
   }, [session?.role]);
 
   useEffect(() => {
-    let active = true;
     if (session?.role === 'CLIENT') {
       refreshUnreadNotifications();
-      apiRequest<{ enabledForUser: boolean }>('/api/ai/status')
-        .then((res) => {
-          if (active) {
-            setClientAiEnabled(Boolean(res.enabledForUser));
-          }
-        })
-        .catch(() => {
-          if (active) setClientAiEnabled(false);
-        });
     } else if (session?.role === 'ADMIN') {
-      setClientAiEnabled(false);
       refreshUnreadNotifications();
       const params = new URLSearchParams(window.location.search);
       const oauthResult = params.get('drive_oauth');
@@ -123,12 +108,8 @@ function AppShell() {
         window.history.replaceState({}, '', window.location.pathname);
       }
     } else {
-      setClientAiEnabled(false);
       setUnreadNotificationsCount(0);
     }
-    return () => {
-      active = false;
-    };
   }, [session, refreshUnreadNotifications]);
 
   if (loading) {
@@ -179,10 +160,6 @@ function AppShell() {
       finance: {
         title: 'Gestion financière du cabinet',
         breadcrumb: 'SMART COMPTA / Administration / Finance & Facturation',
-      },
-      assistant: {
-        title: 'Assistant Comptable IA',
-        breadcrumb: 'SMART COMPTA / Administration / Assistant IA',
       },
       audit: {
         title: "Journal d'audit et sécurité",
@@ -240,8 +217,6 @@ function AppShell() {
           <QuotationsPage />
         ) : adminPage === 'finance' ? (
           <FinancePage />
-        ) : adminPage === 'assistant' ? (
-          <AssistantPage />
         ) : adminPage === 'audit' ? (
           <AuditLogsPage />
         ) : (
@@ -253,13 +228,6 @@ function AppShell() {
       </Layout>
     );
   }
-
-  const clientNav: NavItem[] = clientAiEnabled
-    ? [
-        ...BASE_CLIENT_NAV,
-        { id: 'assistant', label: 'Assistant IA', icon: 'assistant' },
-      ]
-    : BASE_CLIENT_NAV;
 
   const clientTitles: Record<ClientTabId, { title: string; breadcrumb: string }> =
     {
@@ -283,10 +251,6 @@ function AppShell() {
         title: 'Mes factures & paiements',
         breadcrumb: `SMART COMPTA / ${session.user.companyName} / Facturation`,
       },
-      assistant: {
-        title: 'Assistant Comptable IA',
-        breadcrumb: `SMART COMPTA / ${session.user.companyName} / Assistant IA`,
-      },
     };
 
   const clientMeta = clientTitles[clientTab];
@@ -297,7 +261,7 @@ function AppShell() {
       activePage={clientTab}
       pageTitle={clientMeta.title}
       breadcrumb={clientMeta.breadcrumb}
-      navItems={clientNav}
+      navItems={BASE_CLIENT_NAV}
       onNavigate={(id) => {
         if (id === 'documents') {
           setClientDocRubric('documents');

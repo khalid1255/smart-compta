@@ -8,7 +8,6 @@ import {
 } from 'react';
 import {
   BellRing,
-  Bot,
   Building2,
   Database,
   Download,
@@ -30,7 +29,7 @@ import { formatDateTimeCasablanca, formatFileSize } from '../utils/format';
 type SettingsSectionId =
   | 'cabinet'
   | 'finance'
-  | 'ai_security'
+  | 'security'
   | 'reminders'
   | 'exports'
   | 'backups';
@@ -57,24 +56,6 @@ interface BusinessSettingsDto {
   updatedAt: string;
 }
 
-interface AiSettingsDto {
-  clientAccessEnabled: boolean;
-  maxMessagesPerUser: number;
-  maxMessageLength: number;
-  dailyUsageLimit: number;
-  enableWebSearch: boolean;
-  updatedAt: string;
-}
-
-interface AiAdminUsageStatsDto {
-  totalRequestsAllTime: number;
-  totalRequestsToday: number;
-  adminRequestsAllTime: number;
-  clientRequestsAllTime: number;
-  documentAnalysesAllTime: number;
-  activeUsersToday: number;
-}
-
 interface TaxReminderSettingDto {
   id: number;
   ruleKey: string;
@@ -99,13 +80,6 @@ interface SecuritySummaryDto {
 
 interface SettingsOverviewResponse {
   business: BusinessSettingsDto;
-  ai: {
-    settings: AiSettingsDto;
-    apiKeyConfigured: boolean;
-    modelName: string;
-    modelValid: boolean;
-    globalUsage: AiAdminUsageStatsDto;
-  };
   reminders: TaxReminderSettingDto[];
   security: SecuritySummaryDto;
 }
@@ -270,25 +244,16 @@ export function AdminSettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Business + Security + AI + Reminders state
+  // Business + Security + Reminders state
   const [business, setBusiness] = useState<BusinessSettingsDto | null>(null);
   const [security, setSecurity] = useState<SecuritySummaryDto | null>(null);
   const [sessionTtlInput, setSessionTtlInput] = useState('12');
-
-  const [aiSettings, setAiSettings] = useState<AiSettingsDto | null>(null);
-  const [aiMeta, setAiMeta] = useState<{
-    apiKeyConfigured: boolean;
-    modelName: string;
-    modelValid: boolean;
-    globalUsage: AiAdminUsageStatsDto;
-  } | null>(null);
 
   const [reminders, setReminders] = useState<TaxReminderSettingDto[]>([]);
 
   // Saving flags
   const [savingBusiness, setSavingBusiness] = useState(false);
   const [savingSecurity, setSavingSecurity] = useState(false);
-  const [savingAi, setSavingAi] = useState(false);
   const [savingRuleKey, setSavingRuleKey] = useState<string | null>(null);
 
   // CSV export state
@@ -325,13 +290,6 @@ export function AdminSettingsPage() {
       setBusiness(overviewRes.business);
       setSecurity(overviewRes.security);
       setSessionTtlInput(String(overviewRes.security.sessionTtlHours));
-      setAiSettings(overviewRes.ai.settings);
-      setAiMeta({
-        apiKeyConfigured: overviewRes.ai.apiKeyConfigured,
-        modelName: overviewRes.ai.modelName,
-        modelValid: overviewRes.ai.modelValid,
-        globalUsage: overviewRes.ai.globalUsage,
-      });
       setReminders(overviewRes.reminders);
       setBackups(backupsRes.backups);
       setBackupsDirLabel(backupsRes.backupsDirectoryLabel);
@@ -458,39 +416,6 @@ export function AdminSettingsPage() {
       );
     } finally {
       setSavingSecurity(false);
-    }
-  };
-
-  const handleSaveAi = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!aiSettings) return;
-    setSavingAi(true);
-    setError(null);
-    setFeedback(null);
-    try {
-      const res = await apiRequest<{ settings: AiSettingsDto }>(
-        '/api/admin/ai/settings',
-        {
-          method: 'PUT',
-          body: JSON.stringify({
-            clientAccessEnabled: aiSettings.clientAccessEnabled,
-            maxMessagesPerUser: Number(aiSettings.maxMessagesPerUser),
-            maxMessageLength: Number(aiSettings.maxMessageLength),
-            dailyUsageLimit: Number(aiSettings.dailyUsageLimit),
-            enableWebSearch: aiSettings.enableWebSearch,
-          }),
-        }
-      );
-      setAiSettings(res.settings);
-      setFeedback("Configuration de l'Assistant IA enregistrée avec succès.");
-    } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "Impossible d'enregistrer les paramètres de l'Assistant IA."
-      );
-    } finally {
-      setSavingAi(false);
     }
   };
 
@@ -702,7 +627,7 @@ export function AdminSettingsPage() {
   }> = [
     { id: 'cabinet', label: 'Cabinet & Profil', icon: Building2 },
     { id: 'finance', label: 'Finance & Trésorerie', icon: Wallet },
-    { id: 'ai_security', label: 'IA & Sécurité', icon: ShieldCheck },
+    { id: 'security', label: 'Sécurité & Sessions', icon: ShieldCheck },
     { id: 'reminders', label: 'Rappels fiscaux', icon: BellRing },
     { id: 'exports', label: 'Exports CSV', icon: FileSpreadsheet },
     { id: 'backups', label: 'Sauvegarde & Restauration', icon: Database },
@@ -1112,9 +1037,9 @@ export function AdminSettingsPage() {
           {/* ================= 2. FINANCE & TRÉSORERIE ================= */}
           {section === 'finance' && <FinanceSettingsTab />}
 
-          {/* ================= 3. IA & SÉCURITÉ ================= */}
-          {section === 'ai_security' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+          {/* ================= 3. SÉCURITÉ & SESSIONS ================= */}
+          {section === 'security' && (
+            <div className="max-w-2xl text-xs">
               {/* Security Settings Card */}
               <form
                 onSubmit={handleSaveSecurity}
@@ -1199,162 +1124,6 @@ export function AdminSettingsPage() {
                   </button>
                 </div>
               </form>
-
-              {/* AI Configuration Card */}
-              {aiSettings && aiMeta && (
-                <form
-                  onSubmit={handleSaveAi}
-                  className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-5"
-                >
-                  <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
-                    <div>
-                      <h3 className="text-sm font-semibold text-slate-900">
-                        Assistant Comptable IA (Configuration serveur)
-                      </h3>
-                      <p className="text-slate-500 mt-0.5">
-                        Les clés API sont exclusivement gérées côté serveur et ne sont jamais exposées au navigateur.
-                      </p>
-                    </div>
-                    <Bot
-                      className="h-5 w-5 text-navy-900 shrink-0"
-                      aria-hidden="true"
-                    />
-                  </div>
-
-                  <div className="border border-slate-200 rounded-md divide-y divide-slate-100 bg-slate-50/50">
-                    <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-slate-600">Clé API Gemini serveur</span>
-                      <span
-                        className={`font-medium ${
-                          aiMeta.apiKeyConfigured
-                            ? 'text-emerald-700'
-                            : 'text-amber-700'
-                        }`}
-                      >
-                        {aiMeta.apiKeyConfigured
-                          ? 'Configurée (masquée)'
-                          : 'Non configurée'}
-                      </span>
-                    </div>
-                    <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-slate-600">Modèle actif</span>
-                      <span className="font-mono font-medium text-slate-900">
-                        {aiMeta.modelName}
-                      </span>
-                    </div>
-                    <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-slate-600">Requêtes totales / aujourd'hui</span>
-                      <span className="font-mono tabular-nums text-slate-900">
-                        {aiMeta.globalUsage.totalRequestsAllTime} /{' '}
-                        {aiMeta.globalUsage.totalRequestsToday}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={aiSettings.clientAccessEnabled}
-                        onChange={(e) =>
-                          setAiSettings({
-                            ...aiSettings,
-                            clientAccessEnabled: e.target.checked,
-                          })
-                        }
-                      />
-                      <span className="font-medium text-slate-800">
-                        Autoriser l'accès à l'Assistant IA depuis le Portail Client
-                      </span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={aiSettings.enableWebSearch}
-                        onChange={(e) =>
-                          setAiSettings({
-                            ...aiSettings,
-                            enableWebSearch: e.target.checked,
-                          })
-                        }
-                      />
-                      <span className="font-medium text-slate-800">
-                        Activer la recherche réglementaire / fiscale en ligne
-                      </span>
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block font-medium text-slate-700 mb-1">
-                        Quota quotidien / utilisateur
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={10000}
-                        value={aiSettings.dailyUsageLimit}
-                        onChange={(e) =>
-                          setAiSettings({
-                            ...aiSettings,
-                            dailyUsageLimit: Number(e.target.value),
-                          })
-                        }
-                        className="w-full px-3 py-2 border border-slate-200 rounded-md font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-medium text-slate-700 mb-1">
-                        Max messages / utilisateur
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={100000}
-                        value={aiSettings.maxMessagesPerUser}
-                        onChange={(e) =>
-                          setAiSettings({
-                            ...aiSettings,
-                            maxMessagesPerUser: Number(e.target.value),
-                          })
-                        }
-                        className="w-full px-3 py-2 border border-slate-200 rounded-md font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-medium text-slate-700 mb-1">
-                        Longueur max (caractères)
-                      </label>
-                      <input
-                        type="number"
-                        min={100}
-                        max={20000}
-                        value={aiSettings.maxMessageLength}
-                        onChange={(e) =>
-                          setAiSettings({
-                            ...aiSettings,
-                            maxMessageLength: Number(e.target.value),
-                          })
-                        }
-                        className="w-full px-3 py-2 border border-slate-200 rounded-md font-mono"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={savingAi}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md bg-navy-900 text-white font-medium hover:bg-navy-800 whitespace-nowrap shrink-0 w-full sm:w-auto disabled:opacity-60"
-                    >
-                      <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>
-                        {savingAi ? 'Enregistrement...' : 'Enregistrer la config IA'}
-                      </span>
-                    </button>
-                  </div>
-                </form>
-              )}
             </div>
           )}
 

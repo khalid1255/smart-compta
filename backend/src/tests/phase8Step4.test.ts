@@ -119,12 +119,10 @@ describe('SMART COMPTA — Phase 8 Step 4: Advanced Settings, CSV Exports & Data
   let companyId = 0;
   let initialBackupFilename = '';
 
-  const fakeGeminiSecret = 'AIzaSyFakeSecretGeminiKeyForMaskingCheck9876';
   const fakeAdminPassSecret = 'AdminSecretPasswordCheck!2026';
 
   before(async () => {
     process.env.NODE_ENV = 'test';
-    process.env.GEMINI_API_KEY = fakeGeminiSecret;
     process.env.ADMIN_EMAIL = 'admin.cabinet@smartcompta.ma';
     process.env.ADMIN_PASSWORD = fakeAdminPassSecret;
     delete process.env.BACKUP_DIR;
@@ -137,7 +135,7 @@ describe('SMART COMPTA — Phase 8 Step 4: Advanced Settings, CSV Exports & Data
     const db = initDatabase(dbPath);
     runMigrations(db);
 
-    const app = createApiApp({ loginMaxAttempts: 200, aiMaxRequests: 200 });
+    const app = createApiApp({ loginMaxAttempts: 200 });
     await new Promise<void>((resolve) => {
       server = app.listen(0, '127.0.0.1', () => {
         const addr = server.address() as { port: number };
@@ -285,7 +283,6 @@ describe('SMART COMPTA — Phase 8 Step 4: Advanced Settings, CSV Exports & Data
   });
 
   after(async () => {
-    delete process.env.GEMINI_API_KEY;
     delete process.env.ADMIN_EMAIL;
     delete process.env.ADMIN_PASSWORD;
     delete process.env.BACKUP_DIR;
@@ -331,17 +328,14 @@ describe('SMART COMPTA — Phase 8 Step 4: Advanced Settings, CSV Exports & Data
       cookie: adminCookie,
     });
     assert.equal(adminOverview.status, 200);
-    assert.equal(adminOverview.data.ai.apiKeyConfigured, true);
     assert.equal(adminOverview.data.security.envControlled, true);
 
     const serialized = JSON.stringify(adminOverview.data);
-    assert.equal(serialized.includes(fakeGeminiSecret), false);
     assert.equal(serialized.includes(fakeAdminPassSecret), false);
-    assert.equal(serialized.toLowerCase().includes('apikey"'), false);
     assert.equal(serialized.toLowerCase().includes('passwordhash'), false);
   });
 
-  it('2. Persists unified cabinet, currency, timezone, security TTL, AI & tax reminder settings', async () => {
+  it('2. Persists unified cabinet, currency, timezone, security TTL & tax reminder settings', async () => {
     // Invalid currency/timezone rejected
     const badCurrency = await apiCall('/api/admin/settings/business', {
       method: 'PUT',
@@ -424,27 +418,12 @@ describe('SMART COMPTA — Phase 8 Step 4: Advanced Settings, CSV Exports & Data
       .get() as { ttl_hours: number };
     assert.ok(Math.abs(latestSession.ttl_hours - 24) < 0.05);
 
-    // Update AI & Reminder rules
-    const saveAi = await apiCall('/api/admin/ai/settings', {
-      method: 'PUT',
-      cookie: adminCookie,
-      body: {
-        clientAccessEnabled: true,
-        maxMessagesPerUser: 150,
-        maxMessageLength: 3500,
-        dailyUsageLimit: 30,
-        enableWebSearch: false,
-      },
-    });
-    assert.equal(saveAi.status, 200);
-
+    // Verify overview reflects updated security settings
     const overviewAfter = await apiCall('/api/admin/settings/overview', {
       cookie: adminCookie,
     });
     assert.equal(overviewAfter.status, 200);
     assert.equal(overviewAfter.data.security.sessionTtlHours, 24);
-    assert.equal(overviewAfter.data.ai.settings.clientAccessEnabled, true);
-    assert.equal(overviewAfter.data.ai.settings.enableWebSearch, false);
 
     if (overviewAfter.data.reminders.length > 0) {
       const rule = overviewAfter.data.reminders[0];

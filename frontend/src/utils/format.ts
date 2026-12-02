@@ -123,8 +123,6 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   CLIENT_DOCUMENT_UPLOAD: 'Dépôt de document par le client',
   CLIENT_NOTIFICATION_MARK_READ: 'Lecture notification client',
   CLIENT_NOTIFICATIONS_READ_ALL: 'Lecture groupée des notifications client',
-  AI_SETTINGS_UPDATE: "Mise à jour configuration de l'Assistant IA",
-  AI_DOCUMENT_ANALYSIS: 'Analyse de document via Assistant IA',
   FIN_SETTINGS_UPDATE: 'Mise à jour des paramètres financiers',
   CASH_INITIAL_BALANCE_UPDATE: 'Modification du solde initial de trésorerie',
   EXPENSE_CATEGORY_CREATE: 'Création catégorie de dépense',

@@ -48,6 +48,52 @@ function parseSafeLogoBuffer(logoUrl: string | null | undefined): Buffer | null 
   }
 }
 
+function splitTextToFitLines(
+  doc: PDFKit.PDFDocument,
+  text: string,
+  width: number
+): string[] {
+  const paragraphs = text.split(/\r?\n/);
+  const lines: string[] = [];
+
+  for (const para of paragraphs) {
+    if (!para.trim()) {
+      lines.push('');
+      continue;
+    }
+    const words = para.split(/\s+/);
+    let current = '';
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (doc.widthOfString(candidate) <= width) {
+        current = candidate;
+      } else {
+        if (current) {
+          lines.push(current);
+          current = word;
+        } else {
+          // Single very long token: chunk by characters
+          let chunk = '';
+          for (const ch of word) {
+            if (doc.widthOfString(chunk + ch) <= width) {
+              chunk += ch;
+            } else {
+              if (chunk) lines.push(chunk);
+              chunk = ch;
+            }
+          }
+          current = chunk;
+        }
+      }
+    }
+    if (current) {
+      lines.push(current);
+    }
+  }
+
+  return lines;
+}
+
 export async function generateQuotationPdfBuffer(
   quotation: QuotationDto,
   settings: BusinessSettingsDto
@@ -90,6 +136,8 @@ export async function generateQuotationPdfBuffer(
     const pageHeight = doc.page.height; // 841.89
     const margin = 40;
     const contentWidth = pageWidth - margin * 2; // 515.28
+    const PAGE_TOP_Y = 44;
+    const CONTENT_BOTTOM_LIMIT = pageHeight - 62; // Safe margin above footer & PDFKit maxY
 
     // Top Navy Header Band
     doc.rect(0, 0, pageWidth, 112).fill(COLORS.navy);
@@ -103,7 +151,6 @@ export async function generateQuotationPdfBuffer(
         doc.image(logoBuf, margin, 22, { fit: [64, 64] });
         cabinetTextX = margin + 76;
       } catch {
-        // Fallback monogram if corrupt image buffer
         doc
           .roundedRect(margin, 24, 48, 48, 4)
           .lineWidth(1)
@@ -131,12 +178,15 @@ export async function generateQuotationPdfBuffer(
     }
 
     // Left header: Cabinet info
+    const cabinetName = settings.cabinetName || 'SMART COMPTA';
+    doc.font(FONT_BOLD).fontSize(15);
+    const cabinetNameHeight = doc.heightOfString(cabinetName, { width: 245 });
     doc
-      .font(FONT_BOLD)
-      .fontSize(15)
       .fillColor(COLORS.white)
-      .text(settings.cabinetName || 'SMART COMPTA', cabinetTextX, 24, {
+      .text(cabinetName, cabinetTextX, 24, {
         width: 245,
+        height: 40,
+        ellipsis: true,
       });
 
     const cabinetMetaLines: string[] = [];
@@ -159,13 +209,16 @@ export async function generateQuotationPdfBuffer(
       cabinetMetaLines.push(taxIds.join(' · '));
     }
 
+    const metaY = Math.min(64, Math.max(46, 24 + Math.min(cabinetNameHeight, 36) + 4));
     doc
       .font(FONT_REGULAR)
       .fontSize(8)
       .fillColor('#CBD5E1')
-      .text(cabinetMetaLines.join('\n'), cabinetTextX, 46, {
+      .text(cabinetMetaLines.join('\n'), cabinetTextX, metaY, {
         width: 255,
+        height: Math.max(20, 108 - metaY),
         lineGap: 2,
+        ellipsis: true,
       });
 
     // Right header: DEVIS + Reference + Dates
@@ -195,12 +248,52 @@ export async function generateQuotationPdfBuffer(
         { width: contentWidth, align: 'right', lineGap: 2 }
       );
 
-    // Client Information Box
+    // Client Information Box (dynamic height to avoid text overflow/overlap)
     let cursorY = 132;
     const client = quotation.clientSnapshot;
+    const clientHeading = `${client.companyName}${client.legalForm ? ` (${client.legalForm})` : ''}`;
+
+    const leftClientInfo =
+      [
+        [client.address, client.city].filter(Boolean).join(', ') || null,
+        [client.phone, client.email].filter(Boolean).join(' · ') || null,
+      ]
+        .filter(Boolean)
+        .join('\n') || 'Coordonnées non renseignées';
+
+    const rightClientIds = [
+      client.ifNumber ? `IF : ${client.ifNumber}` : null,
+      client.iceNumber ? `ICE : ${client.iceNumber}` : null,
+      client.rcNumber ? `RC : ${client.rcNumber}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    doc.font(FONT_BOLD).fontSize(11);
+    const clientTitleH = doc.heightOfString(clientHeading, {
+      width: contentWidth - 28,
+    });
+    doc.font(FONT_REGULAR).fontSize(8.5);
+    const leftInfoH = doc.heightOfString(leftClientInfo, {
+      width: 270,
+      lineGap: 2,
+    });
+    doc.font(FONT_MONO).fontSize(8.5);
+    const rightIdsH = rightClientIds
+      ? doc.heightOfString(rightClientIds, {
+          width: contentWidth - 304,
+          lineGap: 2,
+        })
+      : 0;
+
+    const detailsTopOffset = 23 + clientTitleH + 6;
+    const clientBoxHeight = Math.max(
+      84,
+      detailsTopOffset + Math.max(leftInfoH, rightIdsH) + 12
+    );
 
     doc
-      .roundedRect(margin, cursorY, contentWidth, 84, 4)
+      .roundedRect(margin, cursorY, contentWidth, clientBoxHeight, 4)
       .lineWidth(0.75)
       .fillAndStroke(COLORS.slate50, COLORS.slate200);
 
@@ -214,48 +307,32 @@ export async function generateQuotationPdfBuffer(
       .font(FONT_BOLD)
       .fontSize(11)
       .fillColor(COLORS.slate900)
-      .text(
-        `${client.companyName}${client.legalForm ? ` (${client.legalForm})` : ''}`,
-        margin + 14,
-        cursorY + 23,
-        { width: contentWidth - 28 }
-      );
-
-    const leftClientInfo = [
-      [client.address, client.city].filter(Boolean).join(', ') || null,
-      [client.phone, client.email].filter(Boolean).join(' · ') || null,
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    const rightClientIds = [
-      client.ifNumber ? `IF : ${client.ifNumber}` : null,
-      client.iceNumber ? `ICE : ${client.iceNumber}` : null,
-      client.rcNumber ? `RC : ${client.rcNumber}` : null,
-    ]
-      .filter(Boolean)
-      .join('\n');
+      .text(clientHeading, margin + 14, cursorY + 23, {
+        width: contentWidth - 28,
+      });
 
     doc
       .font(FONT_REGULAR)
       .fontSize(8.5)
       .fillColor(COLORS.slate700)
-      .text(leftClientInfo || 'Coordonnées non renseignées', margin + 14, cursorY + 42, {
+      .text(leftClientInfo, margin + 14, cursorY + detailsTopOffset, {
         width: 270,
         lineGap: 2,
       });
 
-    doc
-      .font(FONT_MONO)
-      .fontSize(8.5)
-      .fillColor(COLORS.slate700)
-      .text(rightClientIds, margin + 290, cursorY + 42, {
-        width: contentWidth - 304,
-        align: 'right',
-        lineGap: 2,
-      });
+    if (rightClientIds) {
+      doc
+        .font(FONT_MONO)
+        .fontSize(8.5)
+        .fillColor(COLORS.slate700)
+        .text(rightClientIds, margin + 290, cursorY + detailsTopOffset, {
+          width: contentWidth - 304,
+          align: 'right',
+          lineGap: 2,
+        });
+    }
 
-    cursorY += 102;
+    cursorY += clientBoxHeight + 18;
 
     // Table column layout (total width = 515.28)
     const cols = {
@@ -285,11 +362,16 @@ export async function generateQuotationPdfBuffer(
       return y + 24;
     };
 
-    const ensureSpace = (neededHeight: number) => {
-      if (cursorY + neededHeight > pageHeight - 70) {
-        doc.addPage();
-        cursorY = 44;
-        cursorY = drawTableHeader(cursorY);
+    let currentPageIdx = 0;
+    const addNewPage = (): number => {
+      doc.addPage();
+      currentPageIdx += 1;
+      return PAGE_TOP_Y;
+    };
+
+    const ensureTableSpace = (neededHeight: number) => {
+      if (cursorY + neededHeight > CONTENT_BOTTOM_LIMIT) {
+        cursorY = drawTableHeader(addNewPage());
       }
     };
 
@@ -313,8 +395,10 @@ export async function generateQuotationPdfBuffer(
         ? doc.heightOfString(descText, { width: cols.desc.w - 14 }) + 2
         : 0;
 
-      const rowHeight = Math.max(26, labelHeight + subHeight + 12);
-      ensureSpace(rowHeight);
+      const maxRowHeight = CONTENT_BOTTOM_LIMIT - (PAGE_TOP_Y + 24);
+      const rawRowHeight = Math.max(26, labelHeight + subHeight + 12);
+      const rowHeight = Math.min(rawRowHeight, maxRowHeight);
+      ensureTableSpace(rowHeight);
 
       if (index % 2 === 1) {
         doc.rect(margin, cursorY, contentWidth, rowHeight).fill(COLORS.slate50);
@@ -326,15 +410,19 @@ export async function generateQuotationPdfBuffer(
         .fillColor(COLORS.slate900)
         .text(item.label, cols.desc.x + 8, cursorY + 6, {
           width: cols.desc.w - 14,
+          height: rowHeight - 10,
+          ellipsis: rawRowHeight > maxRowHeight,
         });
 
-      if (descText) {
+      if (descText && labelHeight + 14 < rowHeight) {
         doc
           .font(FONT_REGULAR)
           .fontSize(7.5)
           .fillColor(COLORS.slate500)
           .text(descText, cols.desc.x + 8, cursorY + 8 + labelHeight, {
             width: cols.desc.w - 14,
+            height: Math.max(10, rowHeight - labelHeight - 12),
+            ellipsis: rawRowHeight > maxRowHeight,
           });
       }
 
@@ -343,23 +431,24 @@ export async function generateQuotationPdfBuffer(
         `${item.quantity} ${item.unitLabel === 'Forfait' ? '' : item.unitLabel}`.trim(),
         cols.qty.x,
         cursorY + 7,
-        { width: cols.qty.w - 4, align: 'right' }
+        { width: cols.qty.w - 4, align: 'right', lineBreak: false }
       );
       doc.text(formatMadPdf(item.unitPrice), cols.pu.x, cursorY + 7, {
         width: cols.pu.w - 4,
         align: 'right',
+        lineBreak: false,
       });
       doc.text(
         item.discountPercent > 0 ? `${item.discountPercent}%` : '—',
         cols.remise.x,
         cursorY + 7,
-        { width: cols.remise.w - 4, align: 'right' }
+        { width: cols.remise.w - 4, align: 'right', lineBreak: false }
       );
       doc.text(
         item.isTvaExempt ? 'Exon.' : `${item.tvaRate}%`,
         cols.tva.x,
         cursorY + 7,
-        { width: cols.tva.w - 4, align: 'right' }
+        { width: cols.tva.w - 4, align: 'right', lineBreak: false }
       );
       doc
         .font(FONT_BOLD)
@@ -367,6 +456,7 @@ export async function generateQuotationPdfBuffer(
         .text(formatMadPdf(item.lineHt), cols.total.x, cursorY + 7, {
           width: cols.total.w - 8,
           align: 'right',
+          lineBreak: false,
         });
 
       doc
@@ -381,15 +471,21 @@ export async function generateQuotationPdfBuffer(
 
     // Additional fees row if > 0
     if (quotation.additionalFees > 0) {
-      ensureSpace(26);
       const feeLabel =
         quotation.additionalFeesLabel || 'Frais administratifs et débours';
-      doc.rect(margin, cursorY, contentWidth, 26).fill('#FEFCE8');
+      doc.font(FONT_BOLD).fontSize(8.5);
+      const feeLabelH = doc.heightOfString(feeLabel, {
+        width: cols.desc.w - 14,
+      });
+      const feeRowH = Math.max(26, feeLabelH + 12);
+      ensureTableSpace(feeRowH);
+
+      doc.rect(margin, cursorY, contentWidth, feeRowH).fill('#FEFCE8');
       doc
         .font(FONT_BOLD)
         .fontSize(8.5)
         .fillColor(COLORS.slate900)
-        .text(feeLabel, cols.desc.x + 8, cursorY + 8, {
+        .text(feeLabel, cols.desc.x + 8, cursorY + 7, {
           width: cols.desc.w - 14,
         });
       doc
@@ -399,14 +495,17 @@ export async function generateQuotationPdfBuffer(
         .text('1', cols.qty.x, cursorY + 8, {
           width: cols.qty.w - 4,
           align: 'right',
+          lineBreak: false,
         })
         .text(formatMadPdf(quotation.additionalFees), cols.pu.x, cursorY + 8, {
           width: cols.pu.w - 4,
           align: 'right',
+          lineBreak: false,
         })
         .text('—', cols.remise.x, cursorY + 8, {
           width: cols.remise.w - 4,
           align: 'right',
+          lineBreak: false,
         })
         .text(
           quotation.additionalFeesIsTvaExempt
@@ -414,7 +513,7 @@ export async function generateQuotationPdfBuffer(
             : `${quotation.additionalFeesTvaRate}%`,
           cols.tva.x,
           cursorY + 8,
-          { width: cols.tva.w - 4, align: 'right' }
+          { width: cols.tva.w - 4, align: 'right', lineBreak: false }
         );
       doc
         .font(FONT_BOLD)
@@ -422,17 +521,20 @@ export async function generateQuotationPdfBuffer(
         .text(formatMadPdf(quotation.additionalFees), cols.total.x, cursorY + 8, {
           width: cols.total.w - 8,
           align: 'right',
+          lineBreak: false,
         });
-      cursorY += 26;
+
+      doc
+        .moveTo(margin, cursorY + feeRowH)
+        .lineTo(margin + contentWidth, cursorY + feeRowH)
+        .lineWidth(0.5)
+        .strokeColor(COLORS.slate200)
+        .stroke();
+
+      cursorY += feeRowH;
     }
 
     // Summary & Totals block
-    cursorY += 16;
-    if (cursorY + 210 > pageHeight - 60) {
-      doc.addPage();
-      cursorY = 48;
-    }
-
     const summaryWidth = 230;
     const summaryX = margin + contentWidth - summaryWidth;
 
@@ -459,6 +561,51 @@ export async function generateQuotationPdfBuffer(
     });
 
     const boxHeight = summaryRows.length * 20 + 40;
+    const leftWidth = contentWidth - summaryWidth - 20;
+
+    const leftSections: Array<{ title: string; text: string }> = [];
+    if (quotation.paymentTerms) {
+      leftSections.push({
+        title: 'Modalités de règlement',
+        text: quotation.paymentTerms,
+      });
+    }
+    if (quotation.notes) {
+      leftSections.push({
+        title: 'Notes et précisions',
+        text: quotation.notes,
+      });
+    }
+    if (quotation.conditions) {
+      leftSections.push({
+        title: 'Conditions particulières',
+        text: quotation.conditions,
+      });
+    }
+
+    doc.font(FONT_REGULAR).fontSize(8);
+    let totalLeftHeight = 0;
+    for (const sec of leftSections) {
+      totalLeftHeight +=
+        12 +
+        doc.heightOfString(sec.text, { width: leftWidth, lineGap: 2 }) +
+        10;
+    }
+
+    const maxPageBodyHeight = CONTENT_BOTTOM_LIMIT - PAGE_TOP_Y;
+    const neededBlockHeight =
+      totalLeftHeight <= maxPageBodyHeight
+        ? Math.max(boxHeight, totalLeftHeight)
+        : boxHeight;
+
+    cursorY += 16;
+    if (cursorY + neededBlockHeight > CONTENT_BOTTOM_LIMIT) {
+      cursorY = addNewPage();
+    }
+
+    const totalsStartPageIdx = currentPageIdx;
+    const totalsBottomY = cursorY + boxHeight;
+
     doc
       .roundedRect(summaryX, cursorY, summaryWidth, boxHeight, 4)
       .lineWidth(0.75)
@@ -470,7 +617,7 @@ export async function generateQuotationPdfBuffer(
         .font(srow.bold ? FONT_BOLD : FONT_REGULAR)
         .fontSize(8.5)
         .fillColor(COLORS.slate700)
-        .text(srow.label, summaryX + 12, sy, { width: 120 });
+        .text(srow.label, summaryX + 12, sy, { width: 120, lineBreak: false });
       doc
         .font(srow.bold ? FONT_BOLD : FONT_MONO)
         .fontSize(8.5)
@@ -478,6 +625,7 @@ export async function generateQuotationPdfBuffer(
         .text(srow.value, summaryX + 125, sy, {
           width: summaryWidth - 137,
           align: 'right',
+          lineBreak: false,
         });
       sy += 20;
     }
@@ -488,7 +636,7 @@ export async function generateQuotationPdfBuffer(
       .font(FONT_BOLD)
       .fontSize(9.5)
       .fillColor(COLORS.gold)
-      .text('TOTAL TTC', summaryX + 12, sy + 10, { width: 90 });
+      .text('TOTAL TTC', summaryX + 12, sy + 10, { width: 90, lineBreak: false });
     doc
       .font(FONT_BOLD)
       .fontSize(10.5)
@@ -496,85 +644,94 @@ export async function generateQuotationPdfBuffer(
       .text(formatMadPdf(quotation.totalTtc), summaryX + 95, sy + 9, {
         width: summaryWidth - 107,
         align: 'right',
+        lineBreak: false,
       });
 
-    // Left column next to Totals: Payment Terms & Notes
-    const leftWidth = contentWidth - summaryWidth - 20;
+    // Left column next to Totals: Payment Terms, Notes & Conditions (paginated safely)
     let notesY = cursorY;
+    for (const sec of leftSections) {
+      doc.font(FONT_REGULAR).fontSize(8);
+      const secTextHeight = doc.heightOfString(sec.text, {
+        width: leftWidth,
+        lineGap: 2,
+      });
+      const secFullHeight = 12 + secTextHeight + 10;
 
-    if (quotation.paymentTerms) {
-      doc
-        .font(FONT_BOLD)
-        .fontSize(8.5)
-        .fillColor(COLORS.navy)
-        .text('Modalités de règlement', margin, notesY);
-      notesY += 12;
-      doc
-        .font(FONT_REGULAR)
-        .fontSize(8)
-        .fillColor(COLORS.slate700)
-        .text(quotation.paymentTerms, margin, notesY, {
-          width: leftWidth,
-          lineGap: 2,
-        });
-      notesY +=
-        doc.heightOfString(quotation.paymentTerms, {
-          width: leftWidth,
-          lineGap: 2,
-        }) + 10;
-    }
+      if (notesY + secFullHeight <= CONTENT_BOTTOM_LIMIT) {
+        doc
+          .font(FONT_BOLD)
+          .fontSize(8.5)
+          .fillColor(COLORS.navy)
+          .text(sec.title, margin, notesY);
+        notesY += 12;
+        doc
+          .font(FONT_REGULAR)
+          .fontSize(8)
+          .fillColor(COLORS.slate700)
+          .text(sec.text, margin, notesY, {
+            width: leftWidth,
+            lineGap: 2,
+          });
+        notesY += secTextHeight + 10;
+      } else if (secFullHeight <= maxPageBodyHeight) {
+        notesY = addNewPage();
+        doc
+          .font(FONT_BOLD)
+          .fontSize(8.5)
+          .fillColor(COLORS.navy)
+          .text(sec.title, margin, notesY);
+        notesY += 12;
+        doc
+          .font(FONT_REGULAR)
+          .fontSize(8)
+          .fillColor(COLORS.slate700)
+          .text(sec.text, margin, notesY, {
+            width: leftWidth,
+            lineGap: 2,
+          });
+        notesY += secTextHeight + 10;
+      } else {
+        // Multi-page section: render line-by-line across pages cleanly
+        if (notesY + 26 > CONTENT_BOTTOM_LIMIT) {
+          notesY = addNewPage();
+        }
+        doc
+          .font(FONT_BOLD)
+          .fontSize(8.5)
+          .fillColor(COLORS.navy)
+          .text(sec.title, margin, notesY);
+        notesY += 12;
 
-    if (quotation.notes) {
-      doc
-        .font(FONT_BOLD)
-        .fontSize(8.5)
-        .fillColor(COLORS.navy)
-        .text('Notes et précisions', margin, notesY);
-      notesY += 12;
-      doc
-        .font(FONT_REGULAR)
-        .fontSize(8)
-        .fillColor(COLORS.slate700)
-        .text(quotation.notes, margin, notesY, {
-          width: leftWidth,
-          lineGap: 2,
-        });
-      notesY +=
-        doc.heightOfString(quotation.notes, {
-          width: leftWidth,
-          lineGap: 2,
-        }) + 10;
-    }
-
-    if (quotation.conditions) {
-      doc
-        .font(FONT_BOLD)
-        .fontSize(8.5)
-        .fillColor(COLORS.navy)
-        .text('Conditions particulières', margin, notesY);
-      notesY += 12;
-      doc
-        .font(FONT_REGULAR)
-        .fontSize(8)
-        .fillColor(COLORS.slate700)
-        .text(quotation.conditions, margin, notesY, {
-          width: leftWidth,
-          lineGap: 2,
-        });
-      notesY +=
-        doc.heightOfString(quotation.conditions, {
-          width: leftWidth,
-          lineGap: 2,
-        }) + 10;
+        doc.font(FONT_REGULAR).fontSize(8);
+        const lineStep = doc.currentLineHeight(false) + 2;
+        const wrappedLines = splitTextToFitLines(doc, sec.text, leftWidth);
+        for (const line of wrappedLines) {
+          if (notesY + lineStep > CONTENT_BOTTOM_LIMIT) {
+            notesY = addNewPage();
+          }
+          if (line.length > 0) {
+            doc
+              .font(FONT_REGULAR)
+              .fontSize(8)
+              .fillColor(COLORS.slate700)
+              .text(line, margin, notesY, { width: leftWidth, lineBreak: false });
+          }
+          notesY += lineStep;
+        }
+        notesY += 10;
+      }
     }
 
     // Signature Area
-    const sigY = Math.max(cursorY + boxHeight + 24, notesY + 14);
-    if (sigY + 80 > pageHeight - 55) {
-      doc.addPage();
-      cursorY = 48;
+    const afterTotalsY =
+      currentPageIdx > totalsStartPageIdx
+        ? notesY + 14
+        : Math.max(totalsBottomY + 24, notesY + 14);
+
+    if (afterTotalsY + 68 > CONTENT_BOTTOM_LIMIT) {
+      cursorY = addNewPage();
     } else {
-      cursorY = sigY;
+      cursorY = afterTotalsY;
     }
 
     const sigBoxW = (contentWidth - 20) / 2;
@@ -615,10 +772,20 @@ export async function generateQuotationPdfBuffer(
         cursorY + 24
       );
 
-    // Page footers across all buffered pages
+    // Page footers across all buffered pages (bottom margin temporarily 0 to prevent implicit page breaks)
     const range = doc.bufferedPageRange();
+    const footerLeft = (
+      settings.legalNotice ||
+      `${settings.cabinetName} · ${settings.city || 'Casablanca'} · Devis ${quotation.reference}`
+    )
+      .replace(/\s+/g, ' ')
+      .trim();
+
     for (let i = 0; i < range.count; i++) {
-      doc.switchToPage(i);
+      doc.switchToPage(range.start + i);
+      const prevBottomMargin = doc.page.margins.bottom;
+      doc.page.margins.bottom = 0;
+
       doc
         .moveTo(margin, pageHeight - 44)
         .lineTo(margin + contentWidth, pageHeight - 44)
@@ -626,9 +793,6 @@ export async function generateQuotationPdfBuffer(
         .strokeColor(COLORS.slate200)
         .stroke();
 
-      const footerLeft =
-        settings.legalNotice ||
-        `${settings.cabinetName} · ${settings.city || 'Casablanca'} · Devis ${quotation.reference}`;
       doc
         .font(FONT_REGULAR)
         .fontSize(7.5)
@@ -636,6 +800,7 @@ export async function generateQuotationPdfBuffer(
         .text(footerLeft, margin, pageHeight - 36, {
           width: contentWidth - 80,
           ellipsis: true,
+          lineBreak: false,
         });
 
       doc
@@ -645,7 +810,10 @@ export async function generateQuotationPdfBuffer(
         .text(`Page ${i + 1} / ${range.count}`, margin + contentWidth - 75, pageHeight - 36, {
           width: 75,
           align: 'right',
+          lineBreak: false,
         });
+
+      doc.page.margins.bottom = prevBottomMargin;
     }
 
     doc.end();

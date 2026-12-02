@@ -3,7 +3,6 @@ import express, { type Express } from 'express';
 import { csrfProtection } from './middleware/csrf.ts';
 import { attachAuthSession } from './middleware/auth.ts';
 import { createSecurityHeadersMiddleware } from './middleware/securityHeaders.ts';
-import { createAiRouter } from './routes/ai.routes.ts';
 import { createAdminToolsRouter } from './routes/adminTools.routes.ts';
 import { createAuthRouter } from './routes/auth.routes.ts';
 import { createCatalogRouter } from './routes/catalog.routes.ts';
@@ -19,8 +18,6 @@ import { createQuotationsRouter } from './routes/quotations.routes.ts';
 export interface CreateAppOptions {
   loginMaxAttempts?: number;
   loginWindowMs?: number;
-  aiMaxRequests?: number;
-  aiWindowMs?: number;
 }
 
 export function createApiApp(options?: CreateAppOptions): Express {
@@ -56,13 +53,6 @@ export function createApiApp(options?: CreateAppOptions): Express {
   app.use('/api', createCatalogRouter());
   app.use('/api', createQuotationsRouter());
   app.use('/api', createFinanceRouter());
-  app.use(
-    '/api',
-    createAiRouter({
-      aiMaxRequests: options?.aiMaxRequests,
-      aiWindowMs: options?.aiWindowMs,
-    })
-  );
   app.use('/api', createAdminToolsRouter());
 
   // Catch unknown /api routes with JSON 404

@@ -12,7 +12,6 @@ import { apiRequest, ApiError } from '../services/api';
 import { StatCard } from '../components/StatCard';
 import { StatusText } from '../components/StatusBadge';
 import { DocumentPreviewModal } from '../components/DocumentPreviewModal';
-import { AiChatWorkspace } from '../components/AiChatWorkspace';
 import {
   ClientDocumentsWorkspace,
   type ClientGedRubric,
@@ -30,8 +29,7 @@ export type ClientTabId =
   | 'documents'
   | 'deadlines'
   | 'quotations'
-  | 'invoices'
-  | 'assistant';
+  | 'invoices';
 
 interface ClientDocumentItem {
   id: number;
@@ -1857,23 +1855,6 @@ export function ClientPortalPage({
           downloadUrl={previewInvoicePdf?.url || ''}
           onClose={() => setPreviewInvoicePdf(null)}
         />
-      </div>
-    );
-  }
-
-  // Tab: Assistant Comptable IA
-  if (activeTab === 'assistant') {
-    return (
-      <div className="space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold text-slate-900">
-            Assistant Comptable IA
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Vos échanges sont strictement privés et réservés à votre entreprise
-          </p>
-        </div>
-        <AiChatWorkspace role="CLIENT" />
       </div>
     );
   }
