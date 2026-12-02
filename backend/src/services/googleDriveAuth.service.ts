@@ -281,10 +281,36 @@ export interface GoogleDriveStatusDto {
   lastSyncError: string | null;
 }
 
+const GOOGLE_CLIENT_ID_REGEX =
+  /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/;
+
+export function isValidGoogleClientIdFormat(clientId: string): boolean {
+  return GOOGLE_CLIENT_ID_REGEX.test(clientId);
+}
+
+function isValidOAuthHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export function getGoogleDriveStatus(requestOrigin?: string): GoogleDriveStatusDto {
   const config = getAppConfig();
   const missingEnvVars: string[] = [];
-  if (!config.googleClientId) missingEnvVars.push('GOOGLE_CLIENT_ID');
+  const hasValidClientId =
+    Boolean(config.googleClientId) &&
+    isValidGoogleClientIdFormat(config.googleClientId);
+
+  if (!config.googleClientId) {
+    missingEnvVars.push('GOOGLE_CLIENT_ID');
+  } else if (!hasValidClientId) {
+    missingEnvVars.push(
+      'GOOGLE_CLIENT_ID (format .apps.googleusercontent.com invalide)'
+    );
+  }
   if (!config.googleClientSecret) missingEnvVars.push('GOOGLE_CLIENT_SECRET');
 
   let encryptionConfigured = false;
@@ -299,8 +325,14 @@ export function getGoogleDriveStatus(requestOrigin?: string): GoogleDriveStatusD
     config.googleOauthRedirectUri ||
     (requestOrigin ? `${requestOrigin}/api/admin/google-drive/oauth/callback` : null);
 
+  const hasValidRedirectUri =
+    Boolean(expectedRedirectUri) &&
+    isValidOAuthHttpUrl(expectedRedirectUri as string);
+
   if (!expectedRedirectUri) {
     missingEnvVars.push('GOOGLE_OAUTH_REDIRECT_URI');
+  } else if (!hasValidRedirectUri) {
+    missingEnvVars.push('GOOGLE_OAUTH_REDIRECT_URI (URL http/https invalide)');
   }
 
   const db = getDb();
@@ -336,10 +368,10 @@ export function getGoogleDriveStatus(requestOrigin?: string): GoogleDriveStatusD
 
   return {
     oauthConfigured:
-      Boolean(config.googleClientId) &&
+      hasValidClientId &&
       Boolean(config.googleClientSecret) &&
       encryptionConfigured &&
-      Boolean(expectedRedirectUri),
+      hasValidRedirectUri,
     encryptionConfigured,
     missingEnvVars,
     expectedRedirectUri,
@@ -370,6 +402,12 @@ export function startGoogleDriveOAuth(params: {
       503
     );
   }
+  if (!isValidGoogleClientIdFormat(config.googleClientId)) {
+    throw new LegalDriveError(
+      "Format de GOOGLE_CLIENT_ID invalide côté serveur : vérifiez que la variable contient l'identifiant complet « ...apps.googleusercontent.com » sans guillemets ni espaces.",
+      503
+    );
+  }
   resolveEncryptionKeyBuffer();
 
   const redirectUri =
@@ -381,6 +419,12 @@ export function startGoogleDriveOAuth(params: {
   if (!redirectUri) {
     throw new LegalDriveError(
       "URL de redirection OAuth introuvable. Définissez GOOGLE_OAUTH_REDIRECT_URI ou APP_URL sur le serveur.",
+      503
+    );
+  }
+  if (!isValidOAuthHttpUrl(redirectUri)) {
+    throw new LegalDriveError(
+      'URL de redirection OAuth invalide côté serveur (GOOGLE_OAUTH_REDIRECT_URI / APP_URL).',
       503
     );
   }

@@ -265,21 +265,82 @@ export function getAppConfig(): AppConfig {
       : path.join(path.dirname(dbPath), 'backups');
   const maxMb = Math.max(1, Number(process.env.MAX_UPLOAD_SIZE_MB || 10));
 
-  const rawAppUrl = (process.env.APP_URL || '').trim();
+  const sanitizeEnvSecret = (
+    rawValue: string | undefined,
+    options: { envVarName?: string; stripAllWhitespace?: boolean } = {}
+  ): string => {
+    let value = (rawValue || '')
+      .replace(/[\u200B-\u200D\uFEFF\r\n]/g, '')
+      .trim();
+
+    while (
+      value.length >= 2 &&
+      ((value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'")))
+    ) {
+      value = value.slice(1, -1).trim();
+    }
+
+    if (options.envVarName) {
+      const prefix = `${options.envVarName}=`;
+      if (value.startsWith(prefix)) {
+        value = value.slice(prefix.length).trim();
+        while (
+          value.length >= 2 &&
+          ((value.startsWith('"') && value.endsWith('"')) ||
+            (value.startsWith("'") && value.endsWith("'")))
+        ) {
+          value = value.slice(1, -1).trim();
+        }
+      }
+    }
+
+    if (options.stripAllWhitespace) {
+      value = value.replace(/\s+/g, '');
+    }
+
+    return value;
+  };
+
+  const rawAppUrl = sanitizeEnvSecret(process.env.APP_URL, {
+    envVarName: 'APP_URL',
+  });
   const appUrl =
     rawAppUrl === 'MY_APP_URL' ? '' : rawAppUrl.replace(/\/+$/, '');
-  const googleClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-  const googleClientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
-  const rawRedirectUri = (process.env.GOOGLE_OAUTH_REDIRECT_URI || '').trim();
+  const googleClientId = sanitizeEnvSecret(process.env.GOOGLE_CLIENT_ID, {
+    envVarName: 'GOOGLE_CLIENT_ID',
+    stripAllWhitespace: true,
+  });
+  const googleClientSecret = sanitizeEnvSecret(
+    process.env.GOOGLE_CLIENT_SECRET,
+    {
+      envVarName: 'GOOGLE_CLIENT_SECRET',
+      stripAllWhitespace: true,
+    }
+  );
+  const rawRedirectUri = sanitizeEnvSecret(
+    process.env.GOOGLE_OAUTH_REDIRECT_URI,
+    {
+      envVarName: 'GOOGLE_OAUTH_REDIRECT_URI',
+      stripAllWhitespace: true,
+    }
+  );
   const googleOauthRedirectUri =
     rawRedirectUri ||
     (appUrl ? `${appUrl}/api/admin/google-drive/oauth/callback` : '');
-  const googleDriveLegalRootFolderId = (
-    process.env.GOOGLE_DRIVE_LEGAL_ROOT_FOLDER_ID || ''
-  ).trim();
-  const driveTokenEncryptionKey = (
-    process.env.DRIVE_TOKEN_ENCRYPTION_KEY || ''
-  ).trim();
+  const googleDriveLegalRootFolderId = sanitizeEnvSecret(
+    process.env.GOOGLE_DRIVE_LEGAL_ROOT_FOLDER_ID,
+    {
+      envVarName: 'GOOGLE_DRIVE_LEGAL_ROOT_FOLDER_ID',
+      stripAllWhitespace: true,
+    }
+  );
+  const driveTokenEncryptionKey = sanitizeEnvSecret(
+    process.env.DRIVE_TOKEN_ENCRYPTION_KEY,
+    {
+      envVarName: 'DRIVE_TOKEN_ENCRYPTION_KEY',
+    }
+  );
 
   const port =
     process.env.NGINX_PORT || process.env.NODE_ENV !== 'production'

@@ -744,4 +744,70 @@ describe('SMART COMPTA — Phase 9: Dossier juridique connecté à Google Drive 
       assert.ok(actions.includes(expected), `Audit action manquante : ${expected}`);
     }
   });
+
+  it('6. Assainissement des variables OAuth (guillemets/espaces/préfixe) et validation stricte du format GOOGLE_CLIENT_ID', async () => {
+    const prevClientId = process.env.GOOGLE_CLIENT_ID;
+    const prevClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    const prevRedirectUri = process.env.GOOGLE_OAUTH_REDIRECT_URI;
+
+    try {
+      // Quoted + prefixed + whitespace-padded Fly.io secret copy-paste should sanitize cleanly
+      process.env.GOOGLE_CLIENT_ID =
+        '  "GOOGLE_CLIENT_ID=1234567890-abc123.apps.googleusercontent.com\n " ';
+      process.env.GOOGLE_CLIENT_SECRET = ' "test-secret-sanitized\n" ';
+      process.env.GOOGLE_OAUTH_REDIRECT_URI =
+        ' "https://smart-compta.fly.dev/api/admin/google-drive/oauth/callback" ';
+
+      const okStatus = await apiCall('/api/admin/google-drive/status', {
+        cookie: adminCookie,
+      });
+      assert.equal(okStatus.status, 200);
+      assert.equal(okStatus.data.oauthConfigured, true);
+      assert.equal(
+        okStatus.data.expectedRedirectUri,
+        'https://smart-compta.fly.dev/api/admin/google-drive/oauth/callback'
+      );
+
+      const okStart = await apiCall('/api/admin/google-drive/oauth/start', {
+        method: 'POST',
+        cookie: adminCookie,
+      });
+      assert.equal(okStart.status, 200);
+      const authUrl = new URL(okStart.data.authorizationUrl);
+      assert.equal(
+        authUrl.searchParams.get('client_id'),
+        '1234567890-abc123.apps.googleusercontent.com'
+      );
+      assert.equal(
+        authUrl.searchParams.get('redirect_uri'),
+        'https://smart-compta.fly.dev/api/admin/google-drive/oauth/callback'
+      );
+
+      // Invalid format (e.g. client display name instead of *.apps.googleusercontent.com) is blocked before hitting Google 401
+      process.env.GOOGLE_CLIENT_ID = 'SMART COMPTA Google Drive';
+      const badStatus = await apiCall('/api/admin/google-drive/status', {
+        cookie: adminCookie,
+      });
+      assert.equal(badStatus.status, 200);
+      assert.equal(badStatus.data.oauthConfigured, false);
+      assert.equal(
+        JSON.stringify(badStatus.data).includes('SMART COMPTA Google Drive'),
+        false
+      );
+
+      const badStart = await apiCall('/api/admin/google-drive/oauth/start', {
+        method: 'POST',
+        cookie: adminCookie,
+      });
+      assert.equal(badStart.status, 503);
+      assert.ok(String(badStart.data.error).includes('.apps.googleusercontent.com'));
+    } finally {
+      if (prevClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
+      else process.env.GOOGLE_CLIENT_ID = prevClientId;
+      if (prevClientSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
+      else process.env.GOOGLE_CLIENT_SECRET = prevClientSecret;
+      if (prevRedirectUri === undefined) delete process.env.GOOGLE_OAUTH_REDIRECT_URI;
+      else process.env.GOOGLE_OAUTH_REDIRECT_URI = prevRedirectUri;
+    }
+  });
 });
