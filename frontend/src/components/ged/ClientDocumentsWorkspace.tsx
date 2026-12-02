@@ -526,14 +526,14 @@ export function ClientDocumentsWorkspace({
             void loadReferenceAndQueues();
             void loadClientDocuments();
           }}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 self-start sm:self-auto"
+          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 w-full sm:w-auto"
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Actualiser</span>
         </button>
       </div>
 
-      <div className="border-b border-slate-200 flex flex-wrap items-center gap-1">
+      <div className="border-b border-slate-200 flex items-center gap-1 overflow-x-auto no-scrollbar">
         {rubrics.map((r) => {
           const Icon = r.icon;
           const isActive = rubric === r.id;
@@ -542,7 +542,7 @@ export function ClientDocumentsWorkspace({
               key={r.id}
               type="button"
               onClick={() => setRubric(r.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[42px] text-xs font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                 isActive
                   ? 'border-navy-900 text-navy-900'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -635,21 +635,23 @@ export function ClientDocumentsWorkspace({
               ))}
             </select>
 
-            <div className="lg:col-span-6 flex flex-wrap items-center gap-2 pt-1">
+            <div className="lg:col-span-6 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 pt-1">
               <span className="text-xs text-slate-500">Période d'ajout :</span>
-              <input
-                type="date"
-                value={docDateFrom}
-                onChange={(e) => setDocDateFrom(e.target.value)}
-                className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md"
-              />
-              <span className="text-xs text-slate-400">→</span>
-              <input
-                type="date"
-                value={docDateTo}
-                onChange={(e) => setDocDateTo(e.target.value)}
-                className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md"
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={docDateFrom}
+                  onChange={(e) => setDocDateFrom(e.target.value)}
+                  className="flex-1 sm:flex-none px-2.5 py-1.5 text-xs border border-slate-200 rounded-md"
+                />
+                <span className="text-xs text-slate-400">→</span>
+                <input
+                  type="date"
+                  value={docDateTo}
+                  onChange={(e) => setDocDateTo(e.target.value)}
+                  className="flex-1 sm:flex-none px-2.5 py-1.5 text-xs border border-slate-200 rounded-md"
+                />
+              </div>
             </div>
           </div>
 
@@ -669,7 +671,7 @@ export function ClientDocumentsWorkspace({
               >
                 Tous les documents
               </button>
-              <div className="space-y-1 max-h-80 overflow-y-auto">
+              <div className="space-y-1 max-h-[240px] lg:max-h-80 overflow-y-auto">
                 {rootFolders.length === 0 ? (
                   <p className="text-xs text-slate-500 pt-1">
                     Les dossiers s'organisent automatiquement lors des dépôts.
@@ -700,93 +702,171 @@ export function ClientDocumentsWorkspace({
                   </button>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                        <th className="py-3 px-4">Document</th>
-                        <th className="py-3 px-4">Catégorie & Période</th>
-                        <th className="py-3 px-4">Statut</th>
-                        <th className="py-3 px-4">Date</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 text-xs">
-                      {docs.map((doc) => {
-                        const canDeleteDraft =
-                          doc.sourceOrigin === 'CLIENT' &&
-                          doc.documentStatus !== 'Validé';
-                        return (
-                          <tr key={doc.id} className="hover:bg-slate-50/70">
-                            <td className="py-3.5 px-4 max-w-xs">
+                <>
+                  <div className="md:hidden divide-y divide-slate-100 text-xs">
+                    {docs.map((doc) => {
+                      const canDeleteDraft =
+                        doc.sourceOrigin === 'CLIENT' &&
+                        doc.documentStatus !== 'Validé';
+                      return (
+                        <div key={doc.id} className="p-4 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
                               <button
                                 type="button"
                                 onClick={() => handleOpenDetail(doc)}
-                                className="font-semibold text-slate-900 hover:text-navy-900 hover:underline text-left truncate block max-w-full"
+                                className="font-semibold text-slate-900 hover:text-navy-900 hover:underline text-left break-words"
                               >
                                 {doc.title}
                               </button>
-                              <p className="text-slate-500 font-mono tabular-nums mt-0.5 truncate">
+                              <p className="text-slate-500 font-mono tabular-nums mt-0.5 break-all">
                                 {doc.originalFilename} ·{' '}
                                 {formatFileSize(doc.fileSize)}
                               </p>
-                              {doc.clientComment && (
-                                <p className="text-navy-900 mt-0.5 line-clamp-1">
-                                  Note cabinet : {doc.clientComment}
-                                </p>
-                              )}
-                            </td>
-                            <td className="py-3.5 px-4 text-slate-700">
-                              <p>{doc.category}</p>
-                              <p className="text-slate-500 font-mono tabular-nums mt-0.5">
-                                {doc.accountingPeriod ||
-                                  (doc.year
-                                    ? `${doc.month ? `${String(doc.month).padStart(2, '0')}/` : ''}${doc.year}`
-                                    : '—')}
-                              </p>
-                            </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap">
+                            </div>
+                            <div className="shrink-0">
                               <StatusText status={doc.documentStatus} />
-                            </td>
-                            <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                            </div>
+                          </div>
+                          <div className="text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span>{doc.category}</span>
+                            <span className="font-mono tabular-nums text-slate-500">
+                              {doc.accountingPeriod ||
+                                (doc.year
+                                  ? `${doc.month ? `${String(doc.month).padStart(2, '0')}/` : ''}${doc.year}`
+                                  : '—')}
+                            </span>
+                            <span className="font-mono tabular-nums text-slate-400">
                               {formatDateTimeCasablanca(doc.createdAt)}
-                            </td>
-                            <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5">
+                            </span>
+                          </div>
+                          {doc.clientComment && (
+                            <p className="text-navy-900 break-words">
+                              Note cabinet : {doc.clientComment}
+                            </p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDoc(doc)}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              <span>Aperçu</span>
+                            </button>
+                            <a
+                              href={`/api/client/documents/${doc.id}/download`}
+                              download={doc.originalFilename}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded bg-navy-900 text-white hover:bg-navy-800"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              <span>Télécharger</span>
+                            </a>
+                            {canDeleteDraft && (
+                              <button
+                                type="button"
+                                onClick={() => setDeletingDoc(doc)}
+                                title="Supprimer tant que non validé"
+                                aria-label="Supprimer ce document"
+                                className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded border border-red-200 text-red-700 hover:bg-red-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                          <th className="py-3 px-4">Document</th>
+                          <th className="py-3 px-4">Catégorie & Période</th>
+                          <th className="py-3 px-4">Statut</th>
+                          <th className="py-3 px-4">Date</th>
+                          <th className="py-3 px-4 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-xs">
+                        {docs.map((doc) => {
+                          const canDeleteDraft =
+                            doc.sourceOrigin === 'CLIENT' &&
+                            doc.documentStatus !== 'Validé';
+                          return (
+                            <tr key={doc.id} className="hover:bg-slate-50/70">
+                              <td className="py-3.5 px-4 max-w-xs">
                                 <button
                                   type="button"
-                                  onClick={() => setPreviewDoc(doc)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                                  onClick={() => handleOpenDetail(doc)}
+                                  className="font-semibold text-slate-900 hover:text-navy-900 hover:underline text-left truncate block max-w-full"
                                 >
-                                  <Eye className="h-3.5 w-3.5" />
-                                  <span>Aperçu</span>
+                                  {doc.title}
                                 </button>
-                                <a
-                                  href={`/api/client/documents/${doc.id}/download`}
-                                  download={doc.originalFilename}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800"
-                                >
-                                  <Download className="h-3.5 w-3.5" />
-                                  <span>Télécharger</span>
-                                </a>
-                                {canDeleteDraft && (
+                                <p className="text-slate-500 font-mono tabular-nums mt-0.5 truncate">
+                                  {doc.originalFilename} ·{' '}
+                                  {formatFileSize(doc.fileSize)}
+                                </p>
+                                {doc.clientComment && (
+                                  <p className="text-navy-900 mt-0.5 line-clamp-1">
+                                    Note cabinet : {doc.clientComment}
+                                  </p>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-4 text-slate-700">
+                                <p>{doc.category}</p>
+                                <p className="text-slate-500 font-mono tabular-nums mt-0.5">
+                                  {doc.accountingPeriod ||
+                                    (doc.year
+                                      ? `${doc.month ? `${String(doc.month).padStart(2, '0')}/` : ''}${doc.year}`
+                                      : '—')}
+                                </p>
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <StatusText status={doc.documentStatus} />
+                              </td>
+                              <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                                {formatDateTimeCasablanca(doc.createdAt)}
+                              </td>
+                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
                                   <button
                                     type="button"
-                                    onClick={() => setDeletingDoc(doc)}
-                                    title="Supprimer tant que non validé"
-                                    className="p-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
+                                    onClick={() => setPreviewDoc(doc)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
                                   >
-                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <Eye className="h-3.5 w-3.5" />
+                                    <span>Aperçu</span>
                                   </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                                  <a
+                                    href={`/api/client/documents/${doc.id}/download`}
+                                    download={doc.originalFilename}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800"
+                                  >
+                                    <Download className="h-3.5 w-3.5" />
+                                    <span>Télécharger</span>
+                                  </a>
+                                  {canDeleteDraft && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeletingDoc(doc)}
+                                      title="Supprimer tant que non validé"
+                                      className="p-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
           </div>
@@ -797,7 +877,7 @@ export function ClientDocumentsWorkspace({
       {rubric === 'upload' && (
         <form
           onSubmit={handleUploadSubmit}
-          className="bg-white border border-slate-200 rounded-lg p-6 space-y-5 max-w-4xl"
+          className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-5 max-w-4xl"
         >
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
@@ -963,10 +1043,10 @@ export function ClientDocumentsWorkspace({
                 onChange={(e) =>
                   setUploadFiles(Array.from(e.target.files || []))
                 }
-                className="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded file:border file:border-slate-300 file:bg-slate-50"
+                className="w-full max-w-full overflow-hidden text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded file:border file:border-slate-300 file:bg-slate-50"
               />
               {uploadFiles.length > 0 && (
-                <p className="mt-1.5 text-slate-600 font-mono tabular-nums">
+                <p className="mt-1.5 text-slate-600 font-mono tabular-nums break-words">
                   {uploadFiles.length} fichier(s) sélectionné(s) :{' '}
                   {uploadFiles.map((f) => f.name).join(', ')}
                 </p>
@@ -978,7 +1058,7 @@ export function ClientDocumentsWorkspace({
             <button
               type="submit"
               disabled={submittingUpload}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 disabled:opacity-60"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[42px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 disabled:opacity-60"
             >
               <Upload className="h-3.5 w-3.5" />
               <span>
@@ -1000,63 +1080,104 @@ export function ClientDocumentsWorkspace({
               votre cabinet.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                    <th className="py-3 px-5">Pièce demandée</th>
-                    <th className="py-3 px-4">Catégorie & Période</th>
-                    <th className="py-3 px-4">Date limite</th>
-                    <th className="py-3 px-4">Statut</th>
-                    <th className="py-3 px-5 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {requests.map((req) => (
-                    <tr key={req.id} className="hover:bg-slate-50/70">
-                      <td className="py-3.5 px-5">
-                        <p className="font-semibold text-slate-900">
-                          {req.title}
-                        </p>
-                        {req.adminComment && (
-                          <p className="text-slate-600 mt-0.5">
-                            Consigne : {req.adminComment}
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-700">
-                        <p>{req.category}</p>
-                        {req.periodLabel && (
-                          <p className="text-slate-500 mt-0.5">
-                            {req.periodLabel}
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700 whitespace-nowrap">
-                        {formatDateCasablanca(req.dueDate)}
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
+            <>
+              <div className="md:hidden divide-y divide-slate-100 text-xs">
+                {requests.map((req) => (
+                  <div key={req.id} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-semibold text-slate-900 break-words">
+                        {req.title}
+                      </p>
+                      <div className="shrink-0">
                         <StatusText status={req.status} />
-                      </td>
-                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                        {req.status !== 'Accepté' && req.status !== 'Annulé' ? (
-                          <button
-                            type="button"
-                            onClick={() => prefillUploadFromRequest(req)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800 font-medium"
-                          >
-                            <Upload className="h-3.5 w-3.5" />
-                            <span>Déposer la pièce</span>
-                          </button>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
+                      </div>
+                    </div>
+                    <div className="text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span>
+                        {req.category}
+                        {req.periodLabel ? ` · ${req.periodLabel}` : ''}
+                      </span>
+                      <span className="font-mono tabular-nums text-slate-500">
+                        Limite : {formatDateCasablanca(req.dueDate)}
+                      </span>
+                    </div>
+                    {req.adminComment && (
+                      <p className="text-slate-600 break-words">
+                        Consigne : {req.adminComment}
+                      </p>
+                    )}
+                    {req.status !== 'Accepté' && req.status !== 'Annulé' && (
+                      <button
+                        type="button"
+                        onClick={() => prefillUploadFromRequest(req)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded bg-navy-900 text-white hover:bg-navy-800 font-medium"
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>Déposer la pièce</span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                      <th className="py-3 px-5">Pièce demandée</th>
+                      <th className="py-3 px-4">Catégorie & Période</th>
+                      <th className="py-3 px-4">Date limite</th>
+                      <th className="py-3 px-4">Statut</th>
+                      <th className="py-3 px-5 text-right">Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {requests.map((req) => (
+                      <tr key={req.id} className="hover:bg-slate-50/70">
+                        <td className="py-3.5 px-5">
+                          <p className="font-semibold text-slate-900">
+                            {req.title}
+                          </p>
+                          {req.adminComment && (
+                            <p className="text-slate-600 mt-0.5">
+                              Consigne : {req.adminComment}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-700">
+                          <p>{req.category}</p>
+                          {req.periodLabel && (
+                            <p className="text-slate-500 mt-0.5">
+                              {req.periodLabel}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                          {formatDateCasablanca(req.dueDate)}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <StatusText status={req.status} />
+                        </td>
+                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                          {req.status !== 'Accepté' && req.status !== 'Annulé' ? (
+                            <button
+                              type="button"
+                              onClick={() => prefillUploadFromRequest(req)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800 font-medium"
+                            >
+                              <Upload className="h-3.5 w-3.5" />
+                              <span>Déposer la pièce</span>
+                            </button>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -1073,27 +1194,27 @@ export function ClientDocumentsWorkspace({
               {correctionSubmissions.map((sub) => (
                 <div
                   key={sub.id}
-                  className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2.5">
-                      <span className="font-semibold text-slate-900 text-sm">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-semibold text-slate-900 text-sm break-words">
                         {sub.title}
                       </span>
                       <StatusText status={sub.status} />
                     </div>
-                    <p className="text-slate-500">
+                    <p className="text-slate-500 break-words">
                       {sub.category}
                       {sub.periodLabel ? ` · ${sub.periodLabel}` : ''} ·{' '}
                       {sub.originalFilename}
                     </p>
                     {sub.adminComment && (
-                      <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2 mt-2">
+                      <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2 mt-2 break-words">
                         Motif / commentaire du cabinet : {sub.adminComment}
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() =>
@@ -1104,14 +1225,14 @@ export function ClientDocumentsWorkspace({
                           mimeType: sub.mimeType,
                         })
                       }
-                      className="px-3 py-2 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      className="flex-1 sm:flex-none px-3 py-2 min-h-[38px] sm:min-h-0 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
                     >
                       Aperçu
                     </button>
                     <button
                       type="button"
                       onClick={() => prefillUploadFromCorrection(sub)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-navy-900 text-white hover:bg-navy-800 font-medium"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] sm:min-h-0 rounded bg-navy-900 text-white hover:bg-navy-800 font-medium"
                     >
                       <Upload className="h-3.5 w-3.5" />
                       <span>Renvoyer corrigé</span>
@@ -1158,78 +1279,139 @@ export function ClientDocumentsWorkspace({
                 Aucune transmission enregistrée pour le moment.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                      <th className="py-3 px-5">Document transmis</th>
-                      <th className="py-3 px-4">Catégorie & Période</th>
-                      <th className="py-3 px-4">Statut actuel</th>
-                      <th className="py-3 px-4">Retour du cabinet</th>
-                      <th className="py-3 px-4">Date d'envoi</th>
-                      <th className="py-3 px-5 text-right">Fichier</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
-                    {filteredSubmissions.map((sub) => (
-                      <tr key={sub.id} className="hover:bg-slate-50/70">
-                        <td className="py-3.5 px-5">
-                          <p className="font-semibold text-slate-900">
+              <>
+                <div className="md:hidden divide-y divide-slate-100 text-xs">
+                  {filteredSubmissions.map((sub) => (
+                    <div key={sub.id} className="p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 break-words">
                             {sub.title}
                           </p>
-                          <p className="text-slate-500 font-mono tabular-nums mt-0.5">
+                          <p className="text-slate-500 font-mono tabular-nums mt-0.5 break-all">
                             {sub.originalFilename}
                           </p>
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-700">
-                          <p>{sub.category}</p>
-                          {sub.periodLabel && (
-                            <p className="text-slate-500 mt-0.5">
-                              {sub.periodLabel}
-                            </p>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
+                        </div>
+                        <div className="shrink-0">
                           <StatusText status={sub.status} />
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-600 max-w-xs">
-                          {sub.adminComment || '—'}
-                        </td>
-                        <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                        </div>
+                      </div>
+                      <div className="text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span>
+                          {sub.category}
+                          {sub.periodLabel ? ` · ${sub.periodLabel}` : ''}
+                        </span>
+                        <span className="font-mono tabular-nums text-slate-400">
                           {formatDateTimeCasablanca(sub.createdAt)}
-                        </td>
-                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPreviewDoc({
-                                  id: sub.documentId,
-                                  title: sub.title,
-                                  originalFilename: sub.originalFilename,
-                                  mimeType: sub.mimeType,
-                                })
-                              }
-                              className="p-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
-                              title="Aperçu"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                            </button>
-                            <a
-                              href={`/api/client/documents/${sub.documentId}/download`}
-                              download={sub.originalFilename}
-                              className="p-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
-                              title="Télécharger"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                            </a>
-                          </div>
-                        </td>
+                        </span>
+                      </div>
+                      {sub.adminComment && (
+                        <p className="text-slate-600 break-words">
+                          Retour cabinet : {sub.adminComment}
+                        </p>
+                      )}
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewDoc({
+                              id: sub.documentId,
+                              title: sub.title,
+                              originalFilename: sub.originalFilename,
+                              mimeType: sub.mimeType,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>Aperçu</span>
+                        </button>
+                        <a
+                          href={`/api/client/documents/${sub.documentId}/download`}
+                          download={sub.originalFilename}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>Télécharger</span>
+                        </a>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                        <th className="py-3 px-5">Document transmis</th>
+                        <th className="py-3 px-4">Catégorie & Période</th>
+                        <th className="py-3 px-4">Statut actuel</th>
+                        <th className="py-3 px-4">Retour du cabinet</th>
+                        <th className="py-3 px-4">Date d'envoi</th>
+                        <th className="py-3 px-5 text-right">Fichier</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {filteredSubmissions.map((sub) => (
+                        <tr key={sub.id} className="hover:bg-slate-50/70">
+                          <td className="py-3.5 px-5">
+                            <p className="font-semibold text-slate-900">
+                              {sub.title}
+                            </p>
+                            <p className="text-slate-500 font-mono tabular-nums mt-0.5">
+                              {sub.originalFilename}
+                            </p>
+                          </td>
+                          <td className="py-3.5 px-4 text-slate-700">
+                            <p>{sub.category}</p>
+                            {sub.periodLabel && (
+                              <p className="text-slate-500 mt-0.5">
+                                {sub.periodLabel}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <StatusText status={sub.status} />
+                          </td>
+                          <td className="py-3.5 px-4 text-slate-600 max-w-xs">
+                            {sub.adminComment || '—'}
+                          </td>
+                          <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                            {formatDateTimeCasablanca(sub.createdAt)}
+                          </td>
+                          <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewDoc({
+                                    id: sub.documentId,
+                                    title: sub.title,
+                                    originalFilename: sub.originalFilename,
+                                    mimeType: sub.mimeType,
+                                  })
+                                }
+                                className="p-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                                title="Aperçu"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                              </button>
+                              <a
+                                href={`/api/client/documents/${sub.documentId}/download`}
+                                download={sub.originalFilename}
+                                className="p-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                                title="Télécharger"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </a>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -1238,7 +1420,7 @@ export function ClientDocumentsWorkspace({
       {/* RUBRIC 6: NOTIFICATIONS CLIENT */}
       {rubric === 'notifications' && (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold text-slate-900">
                 Notifications de votre dossier
@@ -1251,7 +1433,7 @@ export function ClientDocumentsWorkspace({
               <button
                 type="button"
                 onClick={handleMarkAllNotifsRead}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 <CheckCheck className="h-3.5 w-3.5" />
                 <span>Tout marquer comme lu</span>
@@ -1267,12 +1449,12 @@ export function ClientDocumentsWorkspace({
               {notifications.map((n) => (
                 <div
                   key={n.id}
-                  className={`p-4 flex items-start justify-between gap-4 ${
+                  className={`p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${
                     !n.isRead ? 'bg-slate-50/80' : ''
                   }`}
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`font-semibold ${
                           n.severity === 'URGENT'
@@ -1290,7 +1472,7 @@ export function ClientDocumentsWorkspace({
                         </span>
                       )}
                     </div>
-                    <p className="text-slate-600">{n.message}</p>
+                    <p className="text-slate-600 break-words">{n.message}</p>
                     <p className="text-slate-400 font-mono tabular-nums">
                       {formatDateTimeCasablanca(n.createdAt)}
                     </p>
@@ -1299,7 +1481,7 @@ export function ClientDocumentsWorkspace({
                     <button
                       type="button"
                       onClick={() => handleMarkNotifRead(n.id)}
-                      className="px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-white shrink-0"
+                      className="self-start px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded border border-slate-200 text-slate-700 hover:bg-white shrink-0"
                     >
                       Marquer lu
                     </button>
@@ -1314,14 +1496,14 @@ export function ClientDocumentsWorkspace({
       {/* Document public detail & history modal */}
       {detailDoc && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-xl bg-white border border-slate-200 rounded-lg p-6 space-y-4 max-h-[85vh] overflow-y-auto text-xs">
+          <div className="w-full max-w-xl bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto text-xs">
             <div className="flex items-start justify-between gap-4">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-900">
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold text-slate-900 break-words">
                   {detailDoc.title}
                 </h3>
                 <p className="text-slate-500 mt-0.5">
@@ -1332,13 +1514,13 @@ export function ClientDocumentsWorkspace({
               <button
                 type="button"
                 onClick={() => setDetailDoc(null)}
-                className="p-1 text-slate-500"
+                className="p-1.5 text-slate-500 shrink-0"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             {detailDoc.clientComment && (
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded">
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded break-words">
                 <span className="font-semibold text-slate-900">
                   Commentaire du cabinet :{' '}
                 </span>
@@ -1356,9 +1538,9 @@ export function ClientDocumentsWorkspace({
                   {detailHistory.map((h) => (
                     <div
                       key={h.id}
-                      className="flex items-start justify-between gap-3 p-2.5 bg-slate-50 rounded border border-slate-100"
+                      className="flex flex-wrap items-start justify-between gap-2 p-2.5 bg-slate-50 rounded border border-slate-100"
                     >
-                      <span className="text-slate-700">{h.summary}</span>
+                      <span className="text-slate-700 break-words">{h.summary}</span>
                       <span className="font-mono tabular-nums text-slate-400 shrink-0">
                         {formatDateTimeCasablanca(h.createdAt)}
                       </span>

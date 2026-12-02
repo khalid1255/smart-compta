@@ -3,7 +3,11 @@ import { Plus, RefreshCw, X } from 'lucide-react';
 import { apiRequest, ApiError } from '../../services/api';
 import { StatCard } from '../StatCard';
 import type { TreasuryOverviewDto } from '../../types/finance';
-import { formatDateCasablanca, formatMad } from '../../utils/format';
+import {
+  formatDateCasablanca,
+  formatMad,
+  getCasablancaTodayIso,
+} from '../../utils/format';
 
 export function TreasuryTab() {
   const [data, setData] = useState<TreasuryOverviewDto | null>(null);
@@ -15,9 +19,7 @@ export function TreasuryTab() {
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [direction, setDirection] = useState<'IN' | 'OUT'>('IN');
   const [amount, setAmount] = useState('');
-  const [movementDate, setMovementDate] = useState(() =>
-    new Date().toISOString().slice(0, 10)
-  );
+  const [movementDate, setMovementDate] = useState(() => getCasablancaTodayIso());
   const [paymentMethod, setPaymentMethod] = useState('Virement bancaire');
   const [reference, setReference] = useState('');
   const [label, setLabel] = useState('');
@@ -96,11 +98,11 @@ export function TreasuryTab() {
             Flux de liquidités réels (distincts du résultat comptable). Le solde initial est configurable dans les paramètres financiers.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={loadTreasury}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
@@ -113,7 +115,7 @@ export function TreasuryTab() {
               setFormError(null);
               setCorrectionOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
+            className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Correction auditée</span>
@@ -181,90 +183,135 @@ export function TreasuryTab() {
             Aucun mouvement de trésorerie enregistré.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 font-medium text-slate-500">
-                  <th className="py-3 px-5">Date</th>
-                  <th className="py-3 px-4">Type / Origine</th>
-                  <th className="py-3 px-4">Libellé & Notes</th>
-                  <th className="py-3 px-4">Mode / Réf.</th>
-                  <th className="py-3 px-5 text-right">Montant</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {data.movements.map((m) => (
-                  <tr key={m.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-5 font-mono tabular-nums text-slate-700 whitespace-nowrap">
-                      {formatDateCasablanca(m.movementDate)}
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <span
-                        className={`font-medium ${
+          <>
+            {/* Mobile Treasury Cards */}
+            <div className="md:hidden divide-y divide-slate-100 text-xs">
+              {data.movements.map((m) => (
+                <div key={m.id} className="p-4 space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-medium text-slate-900">{m.label}</p>
+                      <p className="text-slate-500 mt-0.5">
+                        <span
+                          className={`font-medium ${
+                            m.direction === 'IN' ? 'text-emerald-700' : 'text-red-700'
+                          }`}
+                        >
+                          {m.direction === 'IN' ? 'Entrée' : 'Sortie'}
+                        </span>{' '}
+                        · {m.sourceType}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p
+                        className={`font-mono tabular-nums font-semibold ${
+                          m.direction === 'IN' ? 'text-emerald-700' : 'text-red-700'
+                        }`}
+                      >
+                        {m.direction === 'IN' ? '+' : '-'} {formatMad(m.amount)}
+                      </p>
+                      <p className="font-mono tabular-nums text-slate-500">
+                        {formatDateCasablanca(m.movementDate)}
+                      </p>
+                    </div>
+                  </div>
+                  {(m.paymentMethod || m.reference) && (
+                    <p className="text-slate-600">
+                      {m.paymentMethod || '—'}
+                      {m.reference ? ` · Réf. ${m.reference}` : ''}
+                    </p>
+                  )}
+                  {m.notes && <p className="text-slate-500">{m.notes}</p>}
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Treasury Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 font-medium text-slate-500">
+                    <th className="py-3 px-5">Date</th>
+                    <th className="py-3 px-4">Type / Origine</th>
+                    <th className="py-3 px-4">Libellé & Notes</th>
+                    <th className="py-3 px-4">Mode / Réf.</th>
+                    <th className="py-3 px-5 text-right">Montant</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {data.movements.map((m) => (
+                    <tr key={m.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-5 font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                        {formatDateCasablanca(m.movementDate)}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span
+                          className={`font-medium ${
+                            m.direction === 'IN'
+                              ? 'text-emerald-700'
+                              : 'text-red-700'
+                          }`}
+                        >
+                          {m.direction === 'IN' ? 'Entrée' : 'Sortie'}
+                        </span>{' '}
+                        <span className="text-slate-400">· {m.sourceType}</span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="font-medium text-slate-900">{m.label}</p>
+                        {m.notes && (
+                          <p className="text-slate-500 mt-0.5">{m.notes}</p>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                        <span>{m.paymentMethod || '—'}</span>
+                        {m.reference && (
+                          <span className="block font-mono text-slate-400">
+                            {m.reference}
+                          </span>
+                        )}
+                      </td>
+                      <td
+                        className={`py-3 px-5 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
                           m.direction === 'IN'
                             ? 'text-emerald-700'
                             : 'text-red-700'
                         }`}
                       >
-                        {m.direction === 'IN' ? 'Entrée' : 'Sortie'}
-                      </span>{' '}
-                      <span className="text-slate-400">· {m.sourceType}</span>
-                    </td>
-                    <td className="py-3 px-4">
-                      <p className="font-medium text-slate-900">{m.label}</p>
-                      {m.notes && (
-                        <p className="text-slate-500 mt-0.5">{m.notes}</p>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
-                      <span>{m.paymentMethod || '—'}</span>
-                      {m.reference && (
-                        <span className="block font-mono text-slate-400">
-                          {m.reference}
-                        </span>
-                      )}
-                    </td>
-                    <td
-                      className={`py-3 px-5 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
-                        m.direction === 'IN'
-                          ? 'text-emerald-700'
-                          : 'text-red-700'
-                      }`}
-                    >
-                      {m.direction === 'IN' ? '+' : '-'} {formatMad(m.amount)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        {m.direction === 'IN' ? '+' : '-'} {formatMad(m.amount)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 
       {/* Correction Modal */}
       {correctionOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md max-h-[92dvh] overflow-y-auto">
+            <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
               <h4 className="text-sm font-semibold text-slate-900">
                 Correction manuelle de trésorerie (auditée)
               </h4>
               <button
                 type="button"
                 onClick={() => setCorrectionOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-700"
+                className="p-1.5 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveCorrection} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleSaveCorrection} className="p-4 sm:p-6 space-y-4 text-xs">
               {formError && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded text-red-700">
                   {formError}
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">
                     Sens *
@@ -294,7 +341,7 @@ export function TreasuryTab() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">
                     Date *
@@ -355,18 +402,18 @@ export function TreasuryTab() {
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setCorrectionOpen(false)}
-                  className="px-4 py-2 rounded-md border border-slate-200 text-slate-700"
+                  className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md border border-slate-200 text-slate-700"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
+                  className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
                 >
                   {saving ? 'Validation...' : 'Enregistrer la correction'}
                 </button>

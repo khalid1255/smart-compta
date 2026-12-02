@@ -100,7 +100,7 @@ function BarDistributionChart({
   const maxVal = Math.max(1, ...rows.map((r) => r.count));
 
   return (
-    <section className="bg-white border border-slate-200 rounded-lg p-6">
+    <section className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6">
       <h2 className="text-sm font-semibold text-slate-900 mb-4">{title}</h2>
       {rows.length === 0 ? (
         <p className="text-xs text-slate-500 py-6">{emptyMessage}</p>
@@ -113,8 +113,8 @@ function BarDistributionChart({
             );
             return (
               <div key={row.label} className="space-y-1.5">
-                <div className="flex items-baseline justify-between gap-2 text-xs">
-                  <span className="text-slate-700 font-medium truncate">
+                <div className="flex items-baseline justify-between gap-2 text-xs min-w-0">
+                  <span className="text-slate-700 font-medium truncate min-w-0">
                     {row.label}
                   </span>
                   <span className="font-mono tabular-nums text-slate-600 shrink-0">
@@ -276,7 +276,7 @@ export function AdminDashboardPage({
 
       {/* Phase 6: Dynamic Fiscal Alerts Strip */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-6 py-3.5 border-b border-slate-200 flex items-center justify-between gap-4">
+        <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
           <h3 className="text-sm font-semibold text-slate-900">
             Alertes fiscales dynamiques
           </h3>
@@ -488,7 +488,7 @@ export function AdminDashboardPage({
       {/* Urgent & Upcoming Deadlines Tables */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+          <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
             <h3 className="text-sm font-semibold text-slate-900">
               Échéances urgentes (retard ou J-7)
             </h3>
@@ -503,7 +503,7 @@ export function AdminDashboardPage({
             )}
           </div>
           {data.urgentDeadlines.length === 0 ? (
-            <div className="p-6 text-xs text-slate-500">
+            <div className="p-4 sm:p-6 text-xs text-slate-500">
               Aucune échéance urgente ou en retard actuellement.
             </div>
           ) : (
@@ -511,12 +511,12 @@ export function AdminDashboardPage({
               {data.urgentDeadlines.map((dl) => (
                 <li
                   key={dl.id}
-                  className="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/70"
+                  className="px-4 sm:px-6 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4 hover:bg-slate-50/70"
                 >
                   <button
                     type="button"
                     onClick={() => onOpenDeadlines?.('calendar', dl.id)}
-                    className="min-w-0 text-left"
+                    className="min-w-0 flex-1 text-left"
                   >
                     <p className="font-semibold text-slate-900 truncate hover:underline">
                       {dl.title}
@@ -541,7 +541,7 @@ export function AdminDashboardPage({
         </section>
 
         <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+          <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
             <h3 className="text-sm font-semibold text-slate-900">
               Prochaines obligations planifiées
             </h3>
@@ -556,7 +556,7 @@ export function AdminDashboardPage({
             )}
           </div>
           {data.upcomingDeadlinesList.length === 0 ? (
-            <div className="p-6 text-xs text-slate-500">
+            <div className="p-4 sm:p-6 text-xs text-slate-500">
               Aucune échéance future enregistrée.
             </div>
           ) : (
@@ -564,12 +564,12 @@ export function AdminDashboardPage({
               {data.upcomingDeadlinesList.map((dl) => (
                 <li
                   key={dl.id}
-                  className="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/70"
+                  className="px-4 sm:px-6 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4 hover:bg-slate-50/70"
                 >
                   <button
                     type="button"
                     onClick={() => onOpenDeadlines?.('calendar', dl.id)}
-                    className="min-w-0 text-left"
+                    className="min-w-0 flex-1 text-left"
                   >
                     <p className="font-semibold text-slate-900 truncate hover:underline">
                       {dl.title}
@@ -638,7 +638,7 @@ export function AdminDashboardPage({
 
       {/* Recent Administrative Activities */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
               Activités administratives récentes
@@ -657,44 +657,69 @@ export function AdminDashboardPage({
         </div>
 
         {data.recentActivities.length === 0 ? (
-          <div className="p-6 text-xs text-slate-500">
+          <div className="p-4 sm:p-6 text-xs text-slate-500">
             Aucune activité enregistrée pour le moment.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-6">Date (Casablanca)</th>
-                  <th className="py-3 px-4">Rôle</th>
-                  <th className="py-3 px-4">Acteur</th>
-                  <th className="py-3 px-6">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {data.recentActivities.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-6 font-mono tabular-nums text-slate-600 whitespace-nowrap">
-                      {formatDateTimeCasablanca(log.created_at)}
-                    </td>
-                    <td className="py-3 px-4 font-medium text-slate-700 whitespace-nowrap">
+          <>
+            <div className="md:hidden divide-y divide-slate-100 text-xs">
+              {data.recentActivities.map((log) => (
+                <div key={log.id} className="p-4 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-slate-700">
                       {log.actor_role === 'ADMIN'
                         ? 'Administrateur'
                         : log.actor_role === 'CLIENT'
                         ? 'Entreprise'
                         : 'Système'}
-                    </td>
-                    <td className="py-3 px-4 text-slate-700 max-w-xs truncate">
-                      {log.actor_label}
-                    </td>
-                    <td className="py-3 px-6 text-slate-900">
-                      {formatAuditAction(log.action)}
-                    </td>
+                    </span>
+                    <span className="font-mono tabular-nums text-[11px] text-slate-500">
+                      {formatDateTimeCasablanca(log.created_at)}
+                    </span>
+                  </div>
+                  <p className="font-semibold text-slate-900">
+                    {formatAuditAction(log.action)}
+                  </p>
+                  <p className="text-slate-600 truncate">{log.actor_label}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-6">Date (Casablanca)</th>
+                    <th className="py-3 px-4">Rôle</th>
+                    <th className="py-3 px-4">Acteur</th>
+                    <th className="py-3 px-6">Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {data.recentActivities.map((log) => (
+                    <tr key={log.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-6 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                        {formatDateTimeCasablanca(log.created_at)}
+                      </td>
+                      <td className="py-3 px-4 font-medium text-slate-700 whitespace-nowrap">
+                        {log.actor_role === 'ADMIN'
+                          ? 'Administrateur'
+                          : log.actor_role === 'CLIENT'
+                          ? 'Entreprise'
+                          : 'Système'}
+                      </td>
+                      <td className="py-3 px-4 text-slate-700 max-w-xs truncate">
+                        {log.actor_label}
+                      </td>
+                      <td className="py-3 px-6 text-slate-900">
+                        {formatAuditAction(log.action)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
     </div>

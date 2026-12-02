@@ -75,14 +75,14 @@ export function FinanceDashboardTab({
   return (
     <div className="space-y-6">
       {/* Period Filters */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5 sm:pb-0">
           {PRESETS.map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => setPreset(p.id)}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 preset === p.id
                   ? 'bg-navy-900 text-white'
                   : 'bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100'
@@ -95,35 +95,35 @@ export function FinanceDashboardTab({
 
         <div className="flex flex-wrap items-center gap-2">
           {preset === 'CUSTOM' && (
-            <>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
               <input
                 type="date"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
                 aria-label="Date de début"
-                className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md"
+                className="w-full sm:w-auto px-2.5 py-1.5 min-h-[38px] sm:min-h-0 text-xs border border-slate-200 rounded-md"
               />
-              <span className="text-xs text-slate-400">au</span>
+              <span className="text-xs text-slate-400 hidden sm:inline">au</span>
               <input
                 type="date"
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
                 aria-label="Date de fin"
-                className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md"
+                className="w-full sm:w-auto px-2.5 py-1.5 min-h-[38px] sm:min-h-0 text-xs border border-slate-200 rounded-md"
               />
-            </>
+            </div>
           )}
           <button
             type="button"
             onClick={onOpenInvoices}
-            className="px-3 py-1.5 rounded-md text-xs font-medium text-navy-900 bg-slate-50 border border-slate-200 hover:bg-slate-100"
+            className="px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-md text-xs font-medium text-navy-900 bg-slate-50 border border-slate-200 hover:bg-slate-100"
           >
             Facturation
           </button>
           <button
             type="button"
             onClick={onOpenReminders}
-            className="px-3 py-1.5 rounded-md text-xs font-medium text-navy-900 bg-slate-50 border border-slate-200 hover:bg-slate-100"
+            className="px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-md text-xs font-medium text-navy-900 bg-slate-50 border border-slate-200 hover:bg-slate-100"
           >
             Voir relances
           </button>
@@ -131,7 +131,7 @@ export function FinanceDashboardTab({
             type="button"
             onClick={loadDashboard}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
@@ -208,7 +208,7 @@ export function FinanceDashboardTab({
 
       {/* Charts: 1) Encaissements mensuels, 2) Dépenses mensuelles, 3) Comparaison Recettes/Dépenses */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
               Encaissements mensuels
@@ -225,9 +225,9 @@ export function FinanceDashboardTab({
             <div className="space-y-2.5">
               {charts.monthlySeries.map((m) => (
                 <div key={m.month} className="space-y-1">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-700 font-medium">{m.label}</span>
-                    <span className="font-mono tabular-nums text-navy-900 font-semibold">
+                  <div className="flex justify-between gap-2 text-xs">
+                    <span className="text-slate-700 font-medium min-w-0 truncate">{m.label}</span>
+                    <span className="font-mono tabular-nums text-navy-900 font-semibold shrink-0">
                       {formatMad(m.collectedRevenue)}
                     </span>
                   </div>
@@ -245,7 +245,7 @@ export function FinanceDashboardTab({
           )}
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
               Dépenses mensuelles
@@ -262,9 +262,9 @@ export function FinanceDashboardTab({
             <div className="space-y-2.5">
               {charts.monthlySeries.map((m) => (
                 <div key={m.month} className="space-y-1">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-700 font-medium">{m.label}</span>
-                    <span className="font-mono tabular-nums text-slate-900 font-semibold">
+                  <div className="flex justify-between gap-2 text-xs">
+                    <span className="text-slate-700 font-medium min-w-0 truncate">{m.label}</span>
+                    <span className="font-mono tabular-nums text-slate-900 font-semibold shrink-0">
                       {formatMad(m.expensesTotal)}
                     </span>
                   </div>
@@ -282,7 +282,7 @@ export function FinanceDashboardTab({
           )}
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
               Comparaison recettes / dépenses
@@ -299,9 +299,9 @@ export function FinanceDashboardTab({
             <div className="space-y-3">
               {charts.monthlySeries.map((m) => (
                 <div key={m.month} className="space-y-1">
-                  <div className="flex justify-between text-xs">
-                    <span className="font-medium text-slate-700">{m.label}</span>
-                    <span className="font-mono tabular-nums text-slate-600">
+                  <div className="flex justify-between gap-2 text-xs">
+                    <span className="font-medium text-slate-700 min-w-0 truncate">{m.label}</span>
+                    <span className="font-mono tabular-nums text-slate-600 shrink-0">
                       Net : {formatMad(m.collectedRevenue - m.expensesTotal)}
                     </span>
                   </div>
@@ -332,7 +332,7 @@ export function FinanceDashboardTab({
 
       {/* Charts 4 & 5: Dépenses par catégorie & Paiements par client */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
               Dépenses par catégorie
@@ -349,11 +349,11 @@ export function FinanceDashboardTab({
             <div className="space-y-3">
               {charts.expensesByCategory.map((c) => (
                 <div key={c.categoryName} className="space-y-1">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-700 font-medium">
+                  <div className="flex justify-between gap-2 text-xs">
+                    <span className="text-slate-700 font-medium min-w-0 truncate">
                       {c.categoryName}
                     </span>
-                    <span className="font-mono tabular-nums text-slate-900">
+                    <span className="font-mono tabular-nums text-slate-900 shrink-0">
                       {formatMad(c.amount)} ({c.sharePercent}%)
                     </span>
                   </div>
@@ -369,7 +369,7 @@ export function FinanceDashboardTab({
           )}
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
               Paiements par client
@@ -386,11 +386,11 @@ export function FinanceDashboardTab({
             <div className="space-y-3">
               {charts.paymentsByClient.map((c) => (
                 <div key={c.companyId} className="space-y-1">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-700 font-medium truncate max-w-[240px]">
+                  <div className="flex justify-between gap-2 text-xs">
+                    <span className="text-slate-700 font-medium truncate min-w-0 flex-1">
                       {c.companyName}
                     </span>
-                    <span className="font-mono tabular-nums text-navy-900 font-semibold">
+                    <span className="font-mono tabular-nums text-navy-900 font-semibold shrink-0">
                       {formatMad(c.amount)}
                     </span>
                   </div>

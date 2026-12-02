@@ -371,7 +371,7 @@ export function CataloguePage() {
   return (
     <div className="space-y-6">
       {/* Header & Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">
             Catalogue des prestations & Catégories
@@ -381,12 +381,12 @@ export function CataloguePage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto min-w-0">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md overflow-x-auto no-scrollbar max-w-full">
             <button
               type="button"
               onClick={() => setActiveTab('services')}
-              className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 shrink-0 text-xs font-medium rounded transition-colors whitespace-nowrap ${
                 activeTab === 'services'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -397,7 +397,7 @@ export function CataloguePage() {
             <button
               type="button"
               onClick={() => setActiveTab('categories')}
-              className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 shrink-0 text-xs font-medium rounded transition-colors whitespace-nowrap ${
                 activeTab === 'categories'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -411,7 +411,7 @@ export function CataloguePage() {
             <button
               type="button"
               onClick={openCreateService}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[42px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap w-full sm:w-auto"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Ajouter une prestation</span>
@@ -420,7 +420,7 @@ export function CataloguePage() {
             <button
               type="button"
               onClick={openCreateCategory}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[42px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap w-full sm:w-auto"
             >
               <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Nouvelle catégorie</span>
@@ -562,43 +562,20 @@ export function CataloguePage() {
                 </button>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                      <th className="py-3 px-5">Prestation</th>
-                      <th className="py-3 px-4">Catégorie</th>
-                      <th className="py-3 px-4">Mode tarifaire</th>
-                      <th className="py-3 px-4 text-right">Tarif indicatif HT</th>
-                      <th className="py-3 px-4">Statut</th>
-                      <th className="py-3 px-5 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
-                    {services.map((svc) => (
-                      <tr key={svc.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-5">
-                          <p className="font-semibold text-slate-900">
+              <>
+                <div className="md:hidden divide-y divide-slate-100 text-xs">
+                  {services.map((svc) => (
+                    <div key={svc.id} className="p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 break-words">
                             {svc.name}
                           </p>
-                          {svc.description && (
-                            <p className="text-slate-500 mt-0.5 max-w-md truncate">
-                              {svc.description}
-                            </p>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
-                          {svc.categoryName || 'Non classée'}
-                        </td>
-                        <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
-                          {formatPricingMode(svc.pricingMode)} · {svc.unitLabel}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
-                          {svc.defaultPrice !== null
-                            ? formatMad(svc.defaultPrice)
-                            : 'À définir par devis'}
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {svc.categoryName || 'Non classée'}
+                          </p>
+                        </div>
+                        <div className="shrink-0">
                           {svc.isArchived ? (
                             <span className="text-slate-500 font-medium">
                               Archivée
@@ -612,64 +589,180 @@ export function CataloguePage() {
                               Inactive
                             </span>
                           )}
-                        </td>
-                        <td className="py-3 px-5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openEditService(svc)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Modifier</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleArchiveToggle(svc)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
-                              title={
-                                svc.isArchived ? 'Restaurer' : 'Archiver'
-                              }
-                            >
-                              {svc.isArchived ? (
-                                <>
-                                  <RotateCcw
-                                    className="h-3.5 w-3.5"
-                                    aria-hidden="true"
-                                  />
-                                  <span>Restaurer</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Archive
-                                    className="h-3.5 w-3.5"
-                                    aria-hidden="true"
-                                  />
-                                  <span>Archiver</span>
-                                </>
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setConfirmDelete({
-                                  type: 'service',
-                                  id: svc.id,
-                                  name: svc.name,
-                                })
-                              }
-                              aria-label={`Supprimer ${svc.name}`}
-                              className="p-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </td>
+                        </div>
+                      </div>
+
+                      {svc.description && (
+                        <p className="text-slate-500 text-[11px] line-clamp-2">
+                          {svc.description}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-slate-50 border border-slate-100 rounded p-2.5">
+                        <span className="text-slate-600">
+                          {formatPricingMode(svc.pricingMode)} · {svc.unitLabel}
+                        </span>
+                        <span className="font-mono tabular-nums font-semibold text-slate-900">
+                          {svc.defaultPrice !== null
+                            ? formatMad(svc.defaultPrice)
+                            : 'À définir par devis'}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditService(svc)}
+                          className="inline-flex items-center justify-center gap-1 flex-1 px-2.5 py-2 min-h-[38px] rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Modifier</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleArchiveToggle(svc)}
+                          className="inline-flex items-center justify-center gap-1 flex-1 px-2.5 py-2 min-h-[38px] rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                        >
+                          {svc.isArchived ? (
+                            <>
+                              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Restaurer</span>
+                            </>
+                          ) : (
+                            <>
+                              <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Archiver</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDelete({
+                              type: 'service',
+                              id: svc.id,
+                              name: svc.name,
+                            })
+                          }
+                          aria-label={`Supprimer ${svc.name}`}
+                          className="p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded border border-red-200 text-red-700 hover:bg-red-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                        <th className="py-3 px-5">Prestation</th>
+                        <th className="py-3 px-4">Catégorie</th>
+                        <th className="py-3 px-4">Mode tarifaire</th>
+                        <th className="py-3 px-4 text-right">Tarif indicatif HT</th>
+                        <th className="py-3 px-4">Statut</th>
+                        <th className="py-3 px-5 text-right">Actions</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {services.map((svc) => (
+                        <tr key={svc.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-5">
+                            <p className="font-semibold text-slate-900">
+                              {svc.name}
+                            </p>
+                            {svc.description && (
+                              <p className="text-slate-500 mt-0.5 max-w-md truncate">
+                                {svc.description}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
+                            {svc.categoryName || 'Non classée'}
+                          </td>
+                          <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
+                            {formatPricingMode(svc.pricingMode)} · {svc.unitLabel}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
+                            {svc.defaultPrice !== null
+                              ? formatMad(svc.defaultPrice)
+                              : 'À définir par devis'}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            {svc.isArchived ? (
+                              <span className="text-slate-500 font-medium">
+                                Archivée
+                              </span>
+                            ) : svc.isActive ? (
+                              <span className="text-emerald-700 font-medium">
+                                Active
+                              </span>
+                            ) : (
+                              <span className="text-amber-700 font-medium">
+                                Inactive
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEditService(svc)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Modifier</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleArchiveToggle(svc)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                                title={
+                                  svc.isArchived ? 'Restaurer' : 'Archiver'
+                                }
+                              >
+                                {svc.isArchived ? (
+                                  <>
+                                    <RotateCcw
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />
+                                    <span>Restaurer</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Archive
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />
+                                    <span>Archiver</span>
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmDelete({
+                                    type: 'service',
+                                    id: svc.id,
+                                    name: svc.name,
+                                  })
+                                }
+                                aria-label={`Supprimer ${svc.name}`}
+                                className="p-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
 
             {totalPages > 1 && (
@@ -702,7 +795,63 @@ export function CataloguePage() {
       ) : (
         /* Categories Management Tab */
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-slate-100 text-xs">
+            {categories.map((cat) => (
+              <div key={cat.id} className="p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900">
+                      <span className="font-mono text-slate-400 mr-1.5">
+                        #{cat.sortOrder}
+                      </span>
+                      {cat.name}
+                    </p>
+                    {cat.description && (
+                      <p className="text-slate-500 mt-0.5">{cat.description}</p>
+                    )}
+                  </div>
+                  <span
+                    className={`font-medium shrink-0 ${
+                      cat.isActive ? 'text-emerald-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {cat.isActive ? 'Active' : 'Inactive'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="font-mono tabular-nums text-[11px] text-slate-600">
+                    {cat.activeServicesCount} / {cat.servicesCount} prestations
+                  </span>
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEditCategory(cat)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Modifier</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDelete({
+                          type: 'category',
+                          id: cat.id,
+                          name: cat.name,
+                        })
+                      }
+                      aria-label={`Supprimer ${cat.name}`}
+                      className="p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded border border-red-200 text-red-700 hover:bg-red-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
@@ -775,12 +924,12 @@ export function CataloguePage() {
       {/* Service Create / Edit Modal */}
       {serviceModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div className="w-full max-w-lg max-h-[92dvh] bg-white border border-slate-200 rounded-lg flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
               <h3 className="text-sm font-semibold text-slate-900">
                 {editingService
                   ? 'Modifier la prestation'
@@ -789,14 +938,14 @@ export function CataloguePage() {
               <button
                 type="button"
                 onClick={() => setServiceModalOpen(false)}
-                className="p-1 rounded text-slate-500 hover:text-slate-900"
+                className="p-1.5 rounded text-slate-500 hover:text-slate-900"
                 aria-label="Fermer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveService} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleSaveService} className="p-4 sm:p-6 space-y-4 text-xs overflow-y-auto">
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
                   Catégorie *
@@ -904,18 +1053,18 @@ export function CataloguePage() {
                 <span>Prestation active et proposable dans les nouveaux devis</span>
               </label>
 
-              <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
+              <div className="pt-3 border-t border-slate-200 flex flex-col-reverse sm:flex-row justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setServiceModalOpen(false)}
-                  className="px-4 py-2 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50"
+                  className="px-4 py-2 min-h-[42px] sm:min-h-0 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
                   disabled={savingService}
-                  className="px-4 py-2 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
+                  className="px-4 py-2 min-h-[42px] sm:min-h-0 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
                 >
                   {savingService ? 'Enregistrement...' : 'Enregistrer'}
                 </button>
@@ -928,26 +1077,26 @@ export function CataloguePage() {
       {/* Category Create / Edit Modal */}
       {catModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div className="w-full max-w-md max-h-[92dvh] bg-white border border-slate-200 rounded-lg flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
               <h3 className="text-sm font-semibold text-slate-900">
                 {editingCat ? 'Modifier la catégorie' : 'Nouvelle catégorie'}
               </h3>
               <button
                 type="button"
                 onClick={() => setCatModalOpen(false)}
-                className="p-1 rounded text-slate-500 hover:text-slate-900"
+                className="p-1.5 rounded text-slate-500 hover:text-slate-900"
                 aria-label="Fermer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveCategory} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleSaveCategory} className="p-4 sm:p-6 space-y-4 text-xs overflow-y-auto">
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
                   Nom de la catégorie *
@@ -997,18 +1146,18 @@ export function CataloguePage() {
                 <span>Catégorie active</span>
               </label>
 
-              <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
+              <div className="pt-3 border-t border-slate-200 flex flex-col-reverse sm:flex-row justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setCatModalOpen(false)}
-                  className="px-4 py-2 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50"
+                  className="px-4 py-2 min-h-[42px] sm:min-h-0 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
                   disabled={savingCat}
-                  className="px-4 py-2 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
+                  className="px-4 py-2 min-h-[42px] sm:min-h-0 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
                 >
                   {savingCat ? 'Enregistrement...' : 'Enregistrer'}
                 </button>
@@ -1021,11 +1170,11 @@ export function CataloguePage() {
       {/* Delete Confirmation Modal */}
       {confirmDelete && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+          <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4">
             <h3 className="text-sm font-semibold text-slate-900">
               Confirmer la suppression
             </h3>
@@ -1036,11 +1185,11 @@ export function CataloguePage() {
                 ? ' Si cette prestation a déjà été utilisée dans un devis, utilisez plutôt l’archivage.'
                 : ' La catégorie doit être vide de toute prestation.'}
             </p>
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setConfirmDelete(null)}
-                className="px-4 py-2 rounded-md text-xs border border-slate-200 text-slate-700 hover:bg-slate-50"
+                className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs border border-slate-200 text-slate-700 hover:bg-slate-50"
               >
                 Annuler
               </button>
@@ -1048,7 +1197,7 @@ export function CataloguePage() {
                 type="button"
                 disabled={deleting}
                 onClick={handleConfirmDelete}
-                className="px-4 py-2 rounded-md text-xs bg-red-700 text-white hover:bg-red-800 disabled:opacity-60"
+                className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs bg-red-700 text-white hover:bg-red-800 disabled:opacity-60"
               >
                 {deleting ? 'Suppression...' : 'Supprimer'}
               </button>

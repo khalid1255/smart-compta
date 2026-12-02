@@ -20,12 +20,12 @@ export function StatCard({
   tone = 'neutral',
 }: StatCardProps) {
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between gap-3">
+    <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-xs font-medium text-slate-500">{label}</span>
       </div>
       <div
-        className={`text-2xl font-semibold font-mono tabular-nums tracking-tight ${TONE_TEXT[tone]}`}
+        className={`text-xl sm:text-2xl font-semibold font-mono tabular-nums tracking-tight break-words ${TONE_TEXT[tone]}`}
       >
         {value}
       </div>

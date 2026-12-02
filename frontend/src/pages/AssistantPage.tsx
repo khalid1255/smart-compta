@@ -127,11 +127,11 @@ export function AssistantPage() {
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200 self-start sm:self-auto">
+        <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200 max-w-full overflow-x-auto no-scrollbar self-start sm:self-auto">
           <button
             type="button"
             onClick={() => setTab('chat')}
-            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               tab === 'chat'
                 ? 'bg-white text-navy-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -143,7 +143,7 @@ export function AssistantPage() {
           <button
             type="button"
             onClick={() => setTab('config')}
-            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               tab === 'config'
                 ? 'bg-white text-navy-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -246,7 +246,7 @@ export function AssistantPage() {
 
               <form
                 onSubmit={handleSaveSettings}
-                className="bg-white border border-slate-200 rounded-lg p-6 space-y-6 max-w-3xl"
+                className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-6 max-w-3xl"
               >
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">
@@ -364,7 +364,7 @@ export function AssistantPage() {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md text-xs font-medium bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[42px] sm:min-h-0 rounded-md text-xs font-medium bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
                   >
                     <Save className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>

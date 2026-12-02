@@ -507,7 +507,7 @@ export function ClientPortalPage({
             value={dlMonth}
             onChange={(e) => setDlMonth(e.target.value)}
             aria-label="Filtrer par mois"
-            className="px-3 py-2 text-xs border border-slate-200 rounded-md text-slate-700"
+            className="min-h-[42px] sm:min-h-0 px-3 py-2 text-xs border border-slate-200 rounded-md text-slate-700"
           />
         </div>
 
@@ -521,107 +521,171 @@ export function ClientPortalPage({
               Aucune échéance fiscale enregistrée pour les critères sélectionnés.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                    <th className="py-3 px-5">Obligation & Période</th>
-                    <th className="py-3 px-4">Catégorie</th>
-                    <th className="py-3 px-4">Date limite</th>
-                    <th className="py-3 px-4">Déclaration / Paiement</th>
-                    <th className="py-3 px-4">Documents liés</th>
-                    <th className="py-3 px-5 text-right">Statut</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {deadlines.map((dl) => (
-                    <tr key={dl.id} className="hover:bg-slate-50/70">
-                      <td className="py-3.5 px-5">
-                        <p className="font-semibold text-slate-900">
-                          {dl.title}
+            <>
+              {/* Mobile Deadline Cards */}
+              <div className="md:hidden divide-y divide-slate-100 text-xs">
+                {deadlines.map((dl) => (
+                  <div key={dl.id} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900">{dl.title}</p>
+                        <p className="text-slate-500 mt-0.5">
+                          {dl.taxCategory} ·{' '}
+                          {dl.periodLabel
+                            ? `${dl.periodLabel} · `
+                            : ''}
+                          {dl.isGlobal ? 'Obligation générale' : 'Dossier société'}
                         </p>
-                        {dl.periodLabel && (
-                          <p className="text-slate-600 mt-0.5 font-medium">
-                            {dl.periodLabel} ·{' '}
-                            {dl.isGlobal
-                              ? 'Obligation générale'
-                              : 'Dossier société'}
-                          </p>
-                        )}
-                        {!dl.periodLabel && (
-                          <p className="text-slate-500 mt-0.5">
-                            {dl.isGlobal
-                              ? 'Obligation générale'
-                              : 'Dossier société'}
-                          </p>
-                        )}
-                        {dl.description && (
-                          <p className="text-slate-500 mt-0.5">
-                            {dl.description}
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
-                        {dl.taxCategory}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-800 whitespace-nowrap">
-                        {formatDateCasablanca(dl.dueDate)}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
-                        {dl.declaredAt || dl.paidAt ? (
-                          <div className="space-y-0.5">
-                            {dl.declaredAt && (
-                              <p>Déclarée : {formatDateCasablanca(dl.declaredAt)}</p>
-                            )}
-                            {dl.paidAt && (
-                              <p>Payée : {formatDateCasablanca(dl.paidAt)}</p>
-                            )}
-                          </div>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        {dl.linkedDocuments && dl.linkedDocuments.length > 0 ? (
-                          <div className="space-y-1">
-                            {dl.linkedDocuments.slice(0, 2).map((doc) => (
-                              <div
-                                key={doc.id}
-                                className="flex items-center gap-2"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewDoc(doc)}
-                                  className="text-navy-900 hover:underline truncate max-w-[160px]"
-                                >
-                                  {doc.title}
-                                </button>
-                                <a
-                                  href={`/api/client/documents/${doc.id}/download`}
-                                  download={doc.originalFilename}
-                                  className="text-slate-500 hover:text-navy-900"
-                                  title="Télécharger"
-                                >
-                                  <Download
-                                    className="h-3 w-3"
-                                    aria-hidden="true"
-                                  />
-                                </a>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400">Aucun</span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                      </div>
+                      <div className="shrink-0">
                         <StatusText status={dl.status} />
-                      </td>
+                      </div>
+                    </div>
+                    {dl.description && (
+                      <p className="text-slate-600">{dl.description}</p>
+                    )}
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-slate-700 bg-slate-50 border border-slate-100 rounded p-2.5">
+                      <span>Échéance : {formatDateCasablanca(dl.dueDate)}</span>
+                      {dl.declaredAt && (
+                        <span>Déclarée : {formatDateCasablanca(dl.declaredAt)}</span>
+                      )}
+                      {dl.paidAt && (
+                        <span>Payée : {formatDateCasablanca(dl.paidAt)}</span>
+                      )}
+                    </div>
+                    {dl.linkedDocuments && dl.linkedDocuments.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        {dl.linkedDocuments.slice(0, 2).map((doc) => (
+                          <div
+                            key={doc.id}
+                            className="flex items-center justify-between gap-2 border border-slate-200 rounded px-2.5 py-1.5"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDoc(doc)}
+                              className="text-navy-900 hover:underline truncate text-left flex-1 min-w-0"
+                            >
+                              {doc.title}
+                            </button>
+                            <a
+                              href={`/api/client/documents/${doc.id}/download`}
+                              download={doc.originalFilename}
+                              className="p-1.5 text-slate-600 hover:text-navy-900 shrink-0"
+                              title="Télécharger"
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            </a>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Deadlines Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                      <th className="py-3 px-5">Obligation & Période</th>
+                      <th className="py-3 px-4">Catégorie</th>
+                      <th className="py-3 px-4">Date limite</th>
+                      <th className="py-3 px-4">Déclaration / Paiement</th>
+                      <th className="py-3 px-4">Documents liés</th>
+                      <th className="py-3 px-5 text-right">Statut</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {deadlines.map((dl) => (
+                      <tr key={dl.id} className="hover:bg-slate-50/70">
+                        <td className="py-3.5 px-5">
+                          <p className="font-semibold text-slate-900">
+                            {dl.title}
+                          </p>
+                          {dl.periodLabel && (
+                            <p className="text-slate-600 mt-0.5 font-medium">
+                              {dl.periodLabel} ·{' '}
+                              {dl.isGlobal
+                                ? 'Obligation générale'
+                                : 'Dossier société'}
+                            </p>
+                          )}
+                          {!dl.periodLabel && (
+                            <p className="text-slate-500 mt-0.5">
+                              {dl.isGlobal
+                                ? 'Obligation générale'
+                                : 'Dossier société'}
+                            </p>
+                          )}
+                          {dl.description && (
+                            <p className="text-slate-500 mt-0.5">
+                              {dl.description}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
+                          {dl.taxCategory}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                          {formatDateCasablanca(dl.dueDate)}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                          {dl.declaredAt || dl.paidAt ? (
+                            <div className="space-y-0.5">
+                              {dl.declaredAt && (
+                                <p>Déclarée : {formatDateCasablanca(dl.declaredAt)}</p>
+                              )}
+                              {dl.paidAt && (
+                                <p>Payée : {formatDateCasablanca(dl.paidAt)}</p>
+                              )}
+                            </div>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          {dl.linkedDocuments && dl.linkedDocuments.length > 0 ? (
+                            <div className="space-y-1">
+                              {dl.linkedDocuments.slice(0, 2).map((doc) => (
+                                <div
+                                  key={doc.id}
+                                  className="flex items-center gap-2"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewDoc(doc)}
+                                    className="text-navy-900 hover:underline truncate max-w-[160px]"
+                                  >
+                                    {doc.title}
+                                  </button>
+                                  <a
+                                    href={`/api/client/documents/${doc.id}/download`}
+                                    download={doc.originalFilename}
+                                    className="text-slate-500 hover:text-navy-900"
+                                    title="Télécharger"
+                                  >
+                                    <Download
+                                      className="h-3 w-3"
+                                      aria-hidden="true"
+                                    />
+                                  </a>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">Aucun</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                          <StatusText status={dl.status} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
 
@@ -645,15 +709,15 @@ export function ClientPortalPage({
       return (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => setSelectedQuote(null)}
-                className="px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                className="min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
               >
                 Retour à mes devis
               </button>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 text-xs text-slate-500">
                   <span className="font-mono tabular-nums font-semibold text-slate-900">
                     {selectedQuote.reference}
@@ -661,13 +725,13 @@ export function ClientPortalPage({
                   <span aria-hidden="true">·</span>
                   <StatusText status={selectedQuote.status} />
                 </div>
-                <h2 className="text-lg font-semibold text-slate-900">
+                <h2 className="text-base sm:text-lg font-semibold text-slate-900">
                   Détail du devis · Lecture seule
                 </h2>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() =>
@@ -676,7 +740,7 @@ export function ClientPortalPage({
                     reference: selectedQuote.reference,
                   })
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
               >
                 <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Aperçu PDF</span>
@@ -684,7 +748,7 @@ export function ClientPortalPage({
               <a
                 href={`/api/client/quotations/${selectedQuote.id}/pdf`}
                 download={`${selectedQuote.reference}.pdf`}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium bg-navy-900 text-white hover:bg-navy-800"
+                className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium bg-navy-900 text-white hover:bg-navy-800"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Télécharger PDF</span>
@@ -926,79 +990,139 @@ export function ClientPortalPage({
               Aucun devis disponible pour votre entreprise.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                    <th className="py-3 px-5">Numéro</th>
-                    <th className="py-3 px-4">Date d'émission</th>
-                    <th className="py-3 px-4">Validité</th>
-                    <th className="py-3 px-4 text-right">Montant TTC</th>
-                    <th className="py-3 px-4">Statut</th>
-                    <th className="py-3 px-5 text-right">Consultation</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {quotations.map((q) => (
-                    <tr key={q.id} className="hover:bg-slate-50/70">
-                      <td className="py-3.5 px-5 font-mono tabular-nums font-semibold text-navy-900 whitespace-nowrap">
+            <>
+              {/* Mobile Quotations Cards */}
+              <div className="md:hidden divide-y divide-slate-100 text-xs">
+                {quotations.map((q) => (
+                  <div key={q.id} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
                         <button
                           type="button"
                           onClick={() => openClientQuotationDetail(q.id)}
-                          className="hover:underline"
+                          className="font-mono font-semibold text-navy-900 hover:underline"
                         >
                           {q.reference}
                         </button>
-                      </td>
-                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700 whitespace-nowrap">
-                        {formatDateCasablanca(q.issueDate)}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
-                        {formatDateCasablanca(q.validUntil)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
-                        {formatMad(q.totalTtc)}
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <StatusText status={q.status} />
-                      </td>
-                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
+                        <p className="font-mono text-slate-500 mt-0.5">
+                          Émis {formatDateCasablanca(q.issueDate)}
+                          {q.validUntil ? ` · Valide ${formatDateCasablanca(q.validUntil)}` : ''}
+                        </p>
+                      </div>
+                      <StatusText status={q.status} />
+                    </div>
+                    <p className="font-mono font-semibold text-sm text-slate-900">
+                      {formatMad(q.totalTtc)} TTC
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openClientQuotationDetail(q.id)}
+                        className="min-h-[40px] px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      >
+                        Détail
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewQuote({
+                            id: q.id,
+                            reference: q.reference,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      >
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Aperçu</span>
+                      </button>
+                      <a
+                        href={`/api/client/quotations/${q.id}/pdf`}
+                        download={`${q.reference}.pdf`}
+                        className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800"
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>PDF</span>
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Quotations Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                      <th className="py-3 px-5">Numéro</th>
+                      <th className="py-3 px-4">Date d'émission</th>
+                      <th className="py-3 px-4">Validité</th>
+                      <th className="py-3 px-4 text-right">Montant TTC</th>
+                      <th className="py-3 px-4">Statut</th>
+                      <th className="py-3 px-5 text-right">Consultation</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {quotations.map((q) => (
+                      <tr key={q.id} className="hover:bg-slate-50/70">
+                        <td className="py-3.5 px-5 font-mono tabular-nums font-semibold text-navy-900 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => openClientQuotationDetail(q.id)}
-                            className="px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                            className="hover:underline"
                           >
-                            Détail
+                            {q.reference}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewQuote({
-                                id: q.id,
-                                reference: q.reference,
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
-                          >
-                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Aperçu</span>
-                          </button>
-                          <a
-                            href={`/api/client/quotations/${q.id}/pdf`}
-                            download={`${q.reference}.pdf`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800"
-                          >
-                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>PDF</span>
-                          </a>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                        </td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                          {formatDateCasablanca(q.issueDate)}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                          {formatDateCasablanca(q.validUntil)}
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                          {formatMad(q.totalTtc)}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <StatusText status={q.status} />
+                        </td>
+                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openClientQuotationDetail(q.id)}
+                              className="px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                            >
+                              Détail
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewQuote({
+                                  id: q.id,
+                                  reference: q.reference,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                            >
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Aperçu</span>
+                            </button>
+                            <a
+                              href={`/api/client/quotations/${q.id}/pdf`}
+                              download={`${q.reference}.pdf`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800"
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>PDF</span>
+                            </a>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
 
@@ -1022,15 +1146,15 @@ export function ClientPortalPage({
       return (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => setSelectedInvoice(null)}
-                className="px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                className="min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
               >
                 Retour à mes factures
               </button>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 text-xs text-slate-500">
                   <span className="font-mono tabular-nums font-semibold text-slate-900">
                     {selectedInvoice.reference}
@@ -1038,13 +1162,13 @@ export function ClientPortalPage({
                   <span aria-hidden="true">·</span>
                   <StatusText status={selectedInvoice.status} />
                 </div>
-                <h2 className="text-lg font-semibold text-slate-900">
+                <h2 className="text-base sm:text-lg font-semibold text-slate-900">
                   Détail de la facture · Lecture seule
                 </h2>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() =>
@@ -1054,7 +1178,7 @@ export function ClientPortalPage({
                     url: `/api/client/invoices/${selectedInvoice.id}/pdf`,
                   })
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
               >
                 <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Aperçu PDF</span>
@@ -1062,7 +1186,7 @@ export function ClientPortalPage({
               <a
                 href={`/api/client/invoices/${selectedInvoice.id}/pdf`}
                 download={`${selectedInvoice.reference}.pdf`}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium bg-navy-900 text-white hover:bg-navy-800"
+                className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium bg-navy-900 text-white hover:bg-navy-800"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Télécharger Facture PDF</span>
@@ -1188,8 +1312,8 @@ export function ClientPortalPage({
                         {p.paymentReference ? ` · Réf. ${p.paymentReference}` : ''}
                       </p>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono tabular-nums font-semibold text-emerald-700">
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                      <span className="font-mono tabular-nums font-semibold text-emerald-700 mr-auto sm:mr-0">
                         {formatMad(p.amount)}
                       </span>
                       <button
@@ -1201,7 +1325,7 @@ export function ClientPortalPage({
                             url: `/api/client/payments/${p.id}/receipt-pdf`,
                           })
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                        className="inline-flex items-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
                       >
                         <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Aperçu reçu</span>
@@ -1209,7 +1333,7 @@ export function ClientPortalPage({
                       <a
                         href={`/api/client/payments/${p.id}/receipt-pdf`}
                         download={`${p.receiptReference}.pdf`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800"
+                        className="inline-flex items-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800"
                       >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Reçu PDF</span>
@@ -1375,110 +1499,200 @@ export function ClientPortalPage({
               Aucune facture disponible pour votre entreprise.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 font-medium text-slate-500">
-                    <th className="py-3 px-5">Numéro</th>
-                    <th className="py-3 px-4">Date / Échéance</th>
-                    <th className="py-3 px-4 text-right">Montant TTC</th>
-                    <th className="py-3 px-4 text-right">Payé</th>
-                    <th className="py-3 px-4 text-right">Reste à payer</th>
-                    <th className="py-3 px-4">Règlement</th>
-                    <th className="py-3 px-5 text-right">Consultation</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {invoices.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-slate-50/70">
-                      <td className="py-3.5 px-5 font-mono tabular-nums font-semibold text-navy-900 whitespace-nowrap">
+            <>
+              {/* Mobile Client Invoices Cards */}
+              <div className="md:hidden divide-y divide-slate-100 text-xs">
+                {invoices.map((inv) => (
+                  <div key={inv.id} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
                         <button
                           type="button"
                           onClick={() => openClientInvoiceDetail(inv.id)}
-                          className="hover:underline"
+                          className="font-mono font-semibold text-navy-900 hover:underline"
                         >
                           {inv.reference}
                         </button>
-                        {(inv.payments || []).length > 0 && (
-                          <p className="text-slate-400 font-sans font-normal mt-0.5">
-                            {inv.payments!.length} règlement(s)
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
-                        <p>{formatDateCasablanca(inv.issueDate)}</p>
-                        <p className="text-slate-400">
-                          Éch. {formatDateCasablanca(inv.dueDate)}
+                        <p className="font-mono text-slate-500 mt-0.5">
+                          {formatDateCasablanca(inv.issueDate)}
+                          {inv.dueDate ? ` · Éch. ${formatDateCasablanca(inv.dueDate)}` : ''}
                         </p>
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
-                        {formatMad(inv.totalTtc)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-emerald-700 whitespace-nowrap">
-                        {formatMad(inv.amountPaid)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-navy-900 whitespace-nowrap">
-                        {formatMad(inv.remainingBalance)}
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <StatusText
-                          status={
-                            inv.status === 'Annulée'
-                              ? 'Annulée'
-                              : inv.paymentStatus || inv.status
-                          }
-                        />
-                        {inv.status !== 'Annulée' && (
-                          <div className="mt-1 flex items-center gap-1.5 min-w-[90px]">
-                            <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${
-                                  inv.paymentProgressPercent === 100
-                                    ? 'bg-emerald-600'
-                                    : 'bg-navy-900'
-                                }`}
-                                style={{
-                                  width: `${inv.paymentProgressPercent}%`,
-                                }}
-                              />
-                            </div>
-                            <span className="font-mono text-slate-500">
-                              {inv.paymentProgressPercent}%
-                            </span>
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
+                      </div>
+                      <StatusText
+                        status={
+                          inv.status === 'Annulée'
+                            ? 'Annulée'
+                            : inv.paymentStatus || inv.status
+                        }
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 bg-slate-50 border border-slate-100 rounded p-2.5">
+                      <div>
+                        <p className="text-[11px] text-slate-500">Montant</p>
+                        <p className="font-mono font-semibold text-slate-900">
+                          {formatMad(inv.totalTtc)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-slate-500">Payé</p>
+                        <p className="font-mono font-medium text-emerald-700">
+                          {formatMad(inv.amountPaid)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-slate-500">Reste dû</p>
+                        <p className="font-mono font-semibold text-navy-900">
+                          {formatMad(inv.remainingBalance)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {inv.status !== 'Annulée' && (
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              inv.paymentProgressPercent === 100
+                                ? 'bg-emerald-600'
+                                : 'bg-navy-900'
+                            }`}
+                            style={{ width: `${inv.paymentProgressPercent}%` }}
+                          />
+                        </div>
+                        <span className="font-mono text-slate-600">
+                          {inv.paymentProgressPercent}%
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openClientInvoiceDetail(inv.id)}
+                        className="flex-1 min-h-[40px] px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 font-medium"
+                      >
+                        Détail & Reçus
+                      </button>
+                      <a
+                        href={`/api/client/invoices/${inv.id}/pdf`}
+                        download={`${inv.reference}.pdf`}
+                        className="inline-flex items-center justify-center gap-1 min-h-[40px] px-3 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800 font-medium"
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>PDF</span>
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Client Invoices Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 font-medium text-slate-500">
+                      <th className="py-3 px-5">Numéro</th>
+                      <th className="py-3 px-4">Date / Échéance</th>
+                      <th className="py-3 px-4 text-right">Montant TTC</th>
+                      <th className="py-3 px-4 text-right">Payé</th>
+                      <th className="py-3 px-4 text-right">Reste à payer</th>
+                      <th className="py-3 px-4">Règlement</th>
+                      <th className="py-3 px-5 text-right">Consultation</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {invoices.map((inv) => (
+                      <tr key={inv.id} className="hover:bg-slate-50/70">
+                        <td className="py-3.5 px-5 font-mono tabular-nums font-semibold text-navy-900 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => openClientInvoiceDetail(inv.id)}
-                            className="px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                            className="hover:underline"
                           >
-                            Détail & Reçus
+                            {inv.reference}
                           </button>
-                          <a
-                            href={`/api/client/invoices/${inv.id}/pdf`}
-                            download={`${inv.reference}.pdf`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800"
-                          >
-                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>PDF</span>
-                          </a>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                          {(inv.payments || []).length > 0 && (
+                            <p className="text-slate-400 font-sans font-normal mt-0.5">
+                              {inv.payments!.length} règlement(s)
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                          <p>{formatDateCasablanca(inv.issueDate)}</p>
+                          <p className="text-slate-400">
+                            Éch. {formatDateCasablanca(inv.dueDate)}
+                          </p>
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
+                          {formatMad(inv.totalTtc)}
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums text-emerald-700 whitespace-nowrap">
+                          {formatMad(inv.amountPaid)}
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-navy-900 whitespace-nowrap">
+                          {formatMad(inv.remainingBalance)}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <StatusText
+                            status={
+                              inv.status === 'Annulée'
+                                ? 'Annulée'
+                                : inv.paymentStatus || inv.status
+                            }
+                          />
+                          {inv.status !== 'Annulée' && (
+                            <div className="mt-1 flex items-center gap-1.5 min-w-[90px]">
+                              <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${
+                                    inv.paymentProgressPercent === 100
+                                      ? 'bg-emerald-600'
+                                      : 'bg-navy-900'
+                                  }`}
+                                  style={{
+                                    width: `${inv.paymentProgressPercent}%`,
+                                  }}
+                                />
+                              </div>
+                              <span className="font-mono text-slate-500">
+                                {inv.paymentProgressPercent}%
+                              </span>
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openClientInvoiceDetail(inv.id)}
+                              className="px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                            >
+                              Détail & Reçus
+                            </button>
+                            <a
+                              href={`/api/client/invoices/${inv.id}/pdf`}
+                              download={`${inv.reference}.pdf`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800"
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>PDF</span>
+                            </a>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
 
         {/* Client Chronological Payment History (Read-Only) */}
         {paymentOverview && (
           <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">
                   Historique détaillé de mes règlements ({paymentOverview.payments.length})
@@ -1494,82 +1708,143 @@ export function ClientPortalPage({
                 Aucun règlement enregistré sur votre compte à ce jour.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50/70 font-medium text-slate-500">
-                      <th className="py-3 px-5">Date</th>
-                      <th className="py-3 px-4">N° Reçu</th>
-                      <th className="py-3 px-4">Facture</th>
-                      <th className="py-3 px-4">Mode & Référence</th>
-                      <th className="py-3 px-4 text-right">Montant réglé</th>
-                      <th className="py-3 px-5 text-right">Reçu PDF</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {paymentOverview.payments.map((p) => (
-                      <tr key={p.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-5 font-mono tabular-nums text-slate-600 whitespace-nowrap">
-                          {formatDateCasablanca(p.paymentDate)}
-                        </td>
-                        <td className="py-3 px-4 font-mono font-semibold text-navy-900 whitespace-nowrap">
-                          {p.receiptReference}
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
+              <>
+                {/* Mobile Client Payment History Cards */}
+                <div className="md:hidden divide-y divide-slate-100 text-xs">
+                  {paymentOverview.payments.map((p) => (
+                    <div key={p.id} className="p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-mono font-semibold text-navy-900">
+                            {p.receiptReference}
+                          </p>
                           <button
                             type="button"
                             onClick={() => openClientInvoiceDetail(p.invoiceId)}
-                            className="font-mono font-medium text-navy-900 hover:underline"
+                            className="font-mono text-slate-600 hover:underline mt-0.5"
                           >
-                            {p.invoiceReference}
+                            Facture {p.invoiceReference}
                           </button>
-                        </td>
-                        <td className="py-3 px-4 text-slate-700">
-                          <span className="font-medium">{p.paymentMethod}</span>
-                          {p.paymentReference && (
-                            <span className="text-slate-500 font-mono">
-                              {' '}
-                              · Réf. {p.paymentReference}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-emerald-700 whitespace-nowrap">
-                          {formatMad(p.amount)}
-                        </td>
-                        <td className="py-3 px-5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2">
+                        </div>
+                        <div className="text-right">
+                          <p className="font-mono font-semibold text-emerald-700">
+                            {formatMad(p.amount)}
+                          </p>
+                          <p className="font-mono text-slate-500">
+                            {formatDateCasablanca(p.paymentDate)}
+                          </p>
+                        </div>
+                      </div>
+                      <p className="text-slate-700">
+                        {p.paymentMethod}
+                        {p.paymentReference ? ` · Réf. ${p.paymentReference}` : ''}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewInvoicePdf({
+                              title: `Reçu ${p.receiptReference}`,
+                              filename: `${p.receiptReference}.pdf`,
+                              url: `/api/client/payments/${p.id}/receipt-pdf`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Aperçu</span>
+                        </button>
+                        <a
+                          href={`/api/client/payments/${p.id}/receipt-pdf`}
+                          download={`${p.receiptReference}.pdf`}
+                          className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800"
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Reçu PDF</span>
+                        </a>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop Client Payment History Table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/70 font-medium text-slate-500">
+                        <th className="py-3 px-5">Date</th>
+                        <th className="py-3 px-4">N° Reçu</th>
+                        <th className="py-3 px-4">Facture</th>
+                        <th className="py-3 px-4">Mode & Référence</th>
+                        <th className="py-3 px-4 text-right">Montant réglé</th>
+                        <th className="py-3 px-5 text-right">Reçu PDF</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {paymentOverview.payments.map((p) => (
+                        <tr key={p.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-5 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                            {formatDateCasablanca(p.paymentDate)}
+                          </td>
+                          <td className="py-3 px-4 font-mono font-semibold text-navy-900 whitespace-nowrap">
+                            {p.receiptReference}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
                             <button
                               type="button"
-                              onClick={() =>
-                                setPreviewInvoicePdf({
-                                  title: `Reçu ${p.receiptReference}`,
-                                  filename: `${p.receiptReference}.pdf`,
-                                  url: `/api/client/payments/${p.id}/receipt-pdf`,
-                                })
-                              }
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                              onClick={() => openClientInvoiceDetail(p.invoiceId)}
+                              className="font-mono font-medium text-navy-900 hover:underline"
                             >
-                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Aperçu</span>
+                              {p.invoiceReference}
                             </button>
-                            <a
-                              href={`/api/client/payments/${p.id}/receipt-pdf`}
-                              download={`${p.receiptReference}.pdf`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-navy-900 text-white hover:bg-navy-800"
-                            >
-                              <Download
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                              />
-                              <span>PDF</span>
-                            </a>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                          </td>
+                          <td className="py-3 px-4 text-slate-700">
+                            <span className="font-medium">{p.paymentMethod}</span>
+                            {p.paymentReference && (
+                              <span className="text-slate-500 font-mono">
+                                {' '}
+                                · Réf. {p.paymentReference}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-emerald-700 whitespace-nowrap">
+                            {formatMad(p.amount)}
+                          </td>
+                          <td className="py-3 px-5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewInvoicePdf({
+                                    title: `Reçu ${p.receiptReference}`,
+                                    filename: `${p.receiptReference}.pdf`,
+                                    url: `/api/client/payments/${p.id}/receipt-pdf`,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                              >
+                                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Aperçu</span>
+                              </button>
+                              <a
+                                href={`/api/client/payments/${p.id}/receipt-pdf`}
+                                download={`${p.receiptReference}.pdf`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-navy-900 text-white hover:bg-navy-800"
+                              >
+                                <Download
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                                <span>PDF</span>
+                              </a>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         )}
@@ -1634,10 +1909,10 @@ export function ClientPortalPage({
     overview;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 sm:space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-3 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500">
             <span>{company.legalForm}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">
@@ -1655,7 +1930,7 @@ export function ClientPortalPage({
           type="button"
           onClick={loadOverview}
           disabled={loadingOverview}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors whitespace-nowrap self-start sm:self-auto"
+          className="inline-flex items-center gap-2 min-h-[40px] sm:min-h-0 px-4 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors whitespace-nowrap self-start sm:self-auto"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${loadingOverview ? 'animate-spin' : ''}`}
@@ -1688,7 +1963,7 @@ export function ClientPortalPage({
 
       {/* Company Legal & Fiscal Information */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
           <h3 className="text-sm font-semibold text-slate-900">
             Fiche signalétique fiscale et juridique
           </h3>
@@ -1697,7 +1972,7 @@ export function ClientPortalPage({
           </span>
         </div>
 
-        <dl className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 p-6 text-xs">
+        <dl className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 p-4 sm:p-6 text-xs">
           <div>
             <dt className="text-slate-500">Identifiant Fiscal (IF)</dt>
             <dd className="mt-1 font-mono tabular-nums font-medium text-slate-900">
@@ -1761,7 +2036,7 @@ export function ClientPortalPage({
       {/* Recent Documents & Deadlines Preview */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+          <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <FileText className="h-4 w-4 text-gold-600" aria-hidden="true" />
               <h3 className="text-sm font-semibold text-slate-900">
@@ -1771,14 +2046,14 @@ export function ClientPortalPage({
             <button
               type="button"
               onClick={() => onNavigateTab('documents')}
-              className="text-xs font-medium text-navy-900 hover:text-gold-600"
+              className="text-xs font-medium text-navy-900 hover:text-gold-600 shrink-0"
             >
               Tout voir
             </button>
           </div>
 
           {documents.length === 0 ? (
-            <div className="p-6 text-xs text-slate-500">
+            <div className="p-4 sm:p-6 text-xs text-slate-500">
               Aucun document n'a encore été déposé pour votre entreprise par le
               cabinet comptable.
             </div>
@@ -1787,9 +2062,9 @@ export function ClientPortalPage({
               {documents.slice(0, 5).map((doc) => (
                 <li
                   key={doc.id}
-                  className="px-6 py-3.5 flex items-center justify-between gap-4"
+                  className="px-4 sm:px-6 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="font-medium text-slate-900 truncate">
                       {doc.title}
                     </p>
@@ -1801,7 +2076,7 @@ export function ClientPortalPage({
                   <a
                     href={`/api/client/documents/${doc.id}/download`}
                     download={doc.originalFilename}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 shrink-0"
+                    className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 shrink-0"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Télécharger</span>
@@ -1813,7 +2088,7 @@ export function ClientPortalPage({
         </section>
 
         <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+          <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <CalendarClock
                 className="h-4 w-4 text-navy-900"
@@ -1826,14 +2101,14 @@ export function ClientPortalPage({
             <button
               type="button"
               onClick={() => onNavigateTab('deadlines')}
-              className="text-xs font-medium text-navy-900 hover:text-gold-600"
+              className="text-xs font-medium text-navy-900 hover:text-gold-600 shrink-0"
             >
               Tout voir
             </button>
           </div>
 
           {recentDeadlines.length === 0 ? (
-            <div className="p-6 text-xs text-slate-500">
+            <div className="p-4 sm:p-6 text-xs text-slate-500">
               Aucune échéance fiscale enregistrée pour le moment.
             </div>
           ) : (
@@ -1841,9 +2116,9 @@ export function ClientPortalPage({
               {recentDeadlines.slice(0, 5).map((dl) => (
                 <li
                   key={dl.id}
-                  className="px-6 py-3.5 flex items-center justify-between gap-4"
+                  className="px-4 sm:px-6 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="font-medium text-slate-900 truncate">
                       {dl.title}
                     </p>
@@ -1865,7 +2140,7 @@ export function ClientPortalPage({
 
       {/* Recent Relevant Client Session Activity */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center gap-2">
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center gap-2">
           <Shield className="h-4 w-4 text-slate-500" aria-hidden="true" />
           <h3 className="text-sm font-semibold text-slate-900">
             Activité récente de votre espace entreprise
@@ -1873,7 +2148,7 @@ export function ClientPortalPage({
         </div>
 
         {recentActivity.length === 0 ? (
-          <div className="p-6 text-xs text-slate-500">
+          <div className="p-4 sm:p-6 text-xs text-slate-500">
             Aucune activité récente enregistrée.
           </div>
         ) : (
@@ -1881,7 +2156,7 @@ export function ClientPortalPage({
             {recentActivity.map((item) => (
               <li
                 key={item.id}
-                className="px-6 py-3 flex items-center justify-between gap-4"
+                className="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-4"
               >
                 <span className="text-slate-800">
                   {formatAuditAction(item.action)}

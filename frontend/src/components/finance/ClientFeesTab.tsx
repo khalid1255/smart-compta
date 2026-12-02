@@ -11,6 +11,7 @@ import {
   formatDateTimeCasablanca,
   formatFeeFrequency,
   formatMad,
+  getCasablancaTodayIso,
 } from '../../utils/format';
 
 export function ClientFeesTab({
@@ -38,9 +39,7 @@ export function ClientFeesTab({
   const [amountHt, setAmountHt] = useState('');
   const [tvaRate, setTvaRate] = useState('20');
   const [isTvaExempt, setIsTvaExempt] = useState(false);
-  const [startDate, setStartDate] = useState(() =>
-    new Date().toISOString().slice(0, 10)
-  );
+  const [startDate, setStartDate] = useState(() => getCasablancaTodayIso());
   const [endDate, setEndDate] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
   const [isActive, setIsActive] = useState(true);
@@ -84,7 +83,7 @@ export function ClientFeesTab({
     setAmountHt('');
     setTvaRate('20');
     setIsTvaExempt(false);
-    setStartDate(new Date().toISOString().slice(0, 10));
+    setStartDate(getCasablancaTodayIso());
     setEndDate('');
     setInternalNotes('');
     setIsActive(true);
@@ -188,14 +187,14 @@ export function ClientFeesTab({
             <>
               <a
                 href={`/api/admin/finance/companies/${companyFilter}/fees-pdf`}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
               >
                 <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>État honoraires PDF</span>
               </a>
               <a
                 href={`/api/admin/finance/companies/${companyFilter}/statement-pdf`}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
               >
                 <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Relevé client PDF</span>
@@ -205,7 +204,7 @@ export function ClientFeesTab({
           <button
             type="button"
             onClick={openCreate}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
+            className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Définir un honoraire</span>
@@ -267,92 +266,158 @@ export function ClientFeesTab({
             Aucun honoraire configuré. Utilisez « Définir un honoraire » pour fixer un tarif client.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-5">Client & Prestation</th>
-                  <th className="py-3 px-4">Fréquence</th>
-                  <th className="py-3 px-4">Période</th>
-                  <th className="py-3 px-4 text-right">Montant HT</th>
-                  <th className="py-3 px-4 text-right">TVA</th>
-                  <th className="py-3 px-4 text-right">Total TTC</th>
-                  <th className="py-3 px-4">Statut</th>
-                  <th className="py-3 px-5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {fees.map((fee) => (
-                  <tr key={fee.id} className="hover:bg-slate-50/70">
-                    <td className="py-3.5 px-5">
-                      <p className="font-semibold text-slate-900">
-                        {fee.companyName}
-                      </p>
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden divide-y divide-slate-100 text-xs">
+              {fees.map((fee) => (
+                <div key={fee.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900">{fee.companyName}</p>
                       <p className="text-slate-700 mt-0.5">{fee.label}</p>
                       {fee.description && (
                         <p className="text-slate-500 mt-0.5">{fee.description}</p>
                       )}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
-                      {formatFeeFrequency(fee.billingFrequency)}
-                    </td>
-                    <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                    </div>
+                    <span
+                      className={`font-medium shrink-0 ${
+                        fee.isActive ? 'text-emerald-700' : 'text-slate-400'
+                      }`}
+                    >
+                      {fee.isActive ? 'Actif' : 'Archivé'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
+                    <span>{formatFeeFrequency(fee.billingFrequency)}</span>
+                    <span className="font-mono tabular-nums">
                       {formatDateCasablanca(fee.startDate)}
-                      {fee.endDate
-                        ? ` → ${formatDateCasablanca(fee.endDate)}`
-                        : ' (en cours)'}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                      {formatMad(fee.amountHt)}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                      {fee.isTvaExempt ? 'Exonéré' : `${fee.tvaRate}%`}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-navy-900 whitespace-nowrap">
-                      {formatMad(fee.amountTtc)}
-                    </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <span
-                        className={`font-medium ${
-                          fee.isActive ? 'text-emerald-700' : 'text-slate-400'
-                        }`}
-                      >
-                        {fee.isActive ? 'Actif' : 'Archivé'}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(fee)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Modifier</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openHistory(fee)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
-                        >
-                          <History className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Historique</span>
-                        </button>
-                      </div>
-                    </td>
+                      {fee.endDate ? ` → ${formatDateCasablanca(fee.endDate)}` : ' (en cours)'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
+                    <div>
+                      <span className="text-slate-400 block">HT</span>
+                      <span className="font-mono tabular-nums font-medium">{formatMad(fee.amountHt)}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">TVA</span>
+                      <span className="font-mono tabular-nums">{fee.isTvaExempt ? 'Exonéré' : `${fee.tvaRate}%`}</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-slate-400 block">Total TTC</span>
+                      <span className="font-mono tabular-nums font-semibold text-navy-900">{formatMad(fee.amountTtc)}</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(fee)}
+                      className="inline-flex items-center gap-1 min-h-[38px] px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Modifier</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openHistory(fee)}
+                      className="inline-flex items-center gap-1 min-h-[38px] px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    >
+                      <History className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Historique</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-5">Client & Prestation</th>
+                    <th className="py-3 px-4">Fréquence</th>
+                    <th className="py-3 px-4">Période</th>
+                    <th className="py-3 px-4 text-right">Montant HT</th>
+                    <th className="py-3 px-4 text-right">TVA</th>
+                    <th className="py-3 px-4 text-right">Total TTC</th>
+                    <th className="py-3 px-4">Statut</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {fees.map((fee) => (
+                    <tr key={fee.id} className="hover:bg-slate-50/70">
+                      <td className="py-3.5 px-5">
+                        <p className="font-semibold text-slate-900">
+                          {fee.companyName}
+                        </p>
+                        <p className="text-slate-700 mt-0.5">{fee.label}</p>
+                        {fee.description && (
+                          <p className="text-slate-500 mt-0.5">{fee.description}</p>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
+                        {formatFeeFrequency(fee.billingFrequency)}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                        {formatDateCasablanca(fee.startDate)}
+                        {fee.endDate
+                          ? ` → ${formatDateCasablanca(fee.endDate)}`
+                          : ' (en cours)'}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                        {formatMad(fee.amountHt)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                        {fee.isTvaExempt ? 'Exonéré' : `${fee.tvaRate}%`}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-navy-900 whitespace-nowrap">
+                        {formatMad(fee.amountTtc)}
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <span
+                          className={`font-medium ${
+                            fee.isActive ? 'text-emerald-700' : 'text-slate-400'
+                          }`}
+                        >
+                          {fee.isActive ? 'Actif' : 'Archivé'}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(fee)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Modifier</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openHistory(fee)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                          >
+                            <History className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Historique</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 
       {/* Create / Edit Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-xl max-h-[90vh] overflow-y-auto">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-xl max-h-[92dvh] overflow-y-auto">
+            <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
               <h4 className="text-sm font-semibold text-slate-900">
                 {editingFee
                   ? `Modifier honoraire — ${editingFee.companyName}`
@@ -361,12 +426,12 @@ export function ClientFeesTab({
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-700"
+                className="p-1.5 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 text-xs">
               {formError && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded text-red-700">
                   {formError}
@@ -528,18 +593,18 @@ export function ClientFeesTab({
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50"
+                  className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
+                  className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
                 >
                   {saving ? 'Enregistrement...' : 'Enregistrer'}
                 </button>
@@ -551,26 +616,26 @@ export function ClientFeesTab({
 
       {/* Fee History Modal */}
       {historyFee && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-lg max-h-[85vh] overflow-y-auto">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <div>
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-lg max-h-[90dvh] overflow-y-auto">
+            <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="min-w-0">
                 <h4 className="text-sm font-semibold text-slate-900">
                   Historique de l’honoraire
                 </h4>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 truncate">
                   {historyFee.companyName} · {historyFee.label}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setHistoryFee(null)}
-                className="p-1 text-slate-400 hover:text-slate-700"
+                className="p-1.5 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-slate-700 shrink-0"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="p-6 space-y-3 text-xs">
+            <div className="p-4 sm:p-6 space-y-3 text-xs">
               {historyItems.length === 0 ? (
                 <p className="text-slate-500">Aucun historique disponible.</p>
               ) : (

@@ -143,7 +143,7 @@ export function FinanceSettingsTab() {
 
       <form
         onSubmit={handleSaveSettings}
-        className="bg-white border border-slate-200 rounded-lg p-6 space-y-5 text-xs"
+        className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-5 text-xs"
       >
         <div>
           <h3 className="text-sm font-semibold text-slate-900">
@@ -380,7 +380,7 @@ export function FinanceSettingsTab() {
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[42px] sm:min-h-0 px-4 py-2 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
           >
             <Save className="h-3.5 w-3.5" />
             <span>{saving ? 'Sauvegarde...' : 'Enregistrer les paramètres'}</span>
@@ -389,7 +389,7 @@ export function FinanceSettingsTab() {
       </form>
 
       {/* Expense Categories */}
-      <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4 text-xs">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4 text-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h4 className="text-sm font-semibold text-slate-900">
@@ -399,17 +399,17 @@ export function FinanceSettingsTab() {
               12 catégories par défaut et catégories personnalisées
             </p>
           </div>
-          <form onSubmit={handleAddCategory} className="flex items-center gap-2">
+          <form onSubmit={handleAddCategory} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
             <input
               type="text"
               value={newCategoryName}
               onChange={(e) => setNewCategoryName(e.target.value)}
               placeholder="Nouvelle catégorie..."
-              className="px-3 py-1.5 border border-slate-200 rounded-md"
+              className="w-full sm:w-auto px-3 py-2 sm:py-1.5 border border-slate-200 rounded-md"
             />
             <button
               type="submit"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-navy-900 text-white hover:bg-navy-800"
+              className="inline-flex items-center justify-center gap-1 min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-md bg-navy-900 text-white hover:bg-navy-800 shrink-0"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Ajouter</span>

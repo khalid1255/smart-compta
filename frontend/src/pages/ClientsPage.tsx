@@ -511,12 +511,12 @@ export function ClientsPage() {
       )}
 
       {revealedAccessCode && (
-        <div className="bg-navy-900 text-slate-100 border border-gold-500/60 rounded-lg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
+        <div className="bg-navy-900 text-slate-100 border border-gold-500/60 rounded-lg p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1 min-w-0">
             <p className="text-xs font-medium text-gold-400">
               Code d'accès généré — Affichage unique
             </p>
-            <p className="text-sm font-medium text-white">
+            <p className="text-sm font-medium text-white break-words">
               {revealedAccessCode.companyName} · IF{' '}
               <span className="font-mono">{revealedAccessCode.ifNumber}</span>
             </p>
@@ -526,14 +526,14 @@ export function ClientsPage() {
               fermeture.
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
             <code className="px-3.5 py-2 rounded bg-navy-800 border border-navy-700 font-mono text-sm font-semibold text-gold-400 tracking-wide">
               {revealedAccessCode.code}
             </code>
             <button
               type="button"
               onClick={() => handleCopyCode(revealedAccessCode.code)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium bg-white text-navy-900 hover:bg-slate-100 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium bg-white text-navy-900 hover:bg-slate-100 whitespace-nowrap"
             >
               {copiedCode ? (
                 <>
@@ -567,7 +567,7 @@ export function ClientsPage() {
             <button
               type="button"
               onClick={openCreate}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 transition-colors whitespace-nowrap self-start sm:self-auto"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 transition-colors whitespace-nowrap w-full sm:w-auto sm:self-auto"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               <span>Ajouter un client</span>
@@ -576,7 +576,7 @@ export function ClientsPage() {
 
           {/* Search & Filters */}
           <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md self-start">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md w-full overflow-x-auto no-scrollbar sm:w-auto sm:flex-wrap self-start">
               {(
                 [
                   {
@@ -604,7 +604,7 @@ export function ClientsPage() {
                     setStatusFilter(tab.id);
                     setPage(1);
                   }}
-                  className={`px-3 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 shrink-0 rounded text-xs font-medium transition-colors whitespace-nowrap ${
                     statusFilter === tab.id
                       ? 'bg-white text-navy-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -683,7 +683,82 @@ export function ClientsPage() {
               </div>
             ) : (
               <>
-                <div className="overflow-x-auto">
+                <div className="md:hidden divide-y divide-slate-100 text-xs">
+                  {listData.items.map((company) => (
+                    <div key={company.id} className="p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => openDetails(company.id)}
+                            className="text-left font-semibold text-slate-900 hover:text-gold-600 transition-colors break-words"
+                          >
+                            {company.companyName}
+                          </button>
+                          <p className="text-slate-500 mt-0.5 truncate">
+                            {company.legalForm}
+                            {company.mainActivity ? ` · ${company.mainActivity}` : ''}
+                          </p>
+                        </div>
+                        <div className="shrink-0">
+                          {company.isArchived ? (
+                            <span className="text-xs font-medium text-slate-500">
+                              Archivé
+                            </span>
+                          ) : (
+                            <StatusText status={company.status} />
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-[11px] bg-slate-50 border border-slate-100 rounded p-2.5">
+                        <div>
+                          <span className="text-slate-500 block">IF / ICE</span>
+                          <span className="font-mono tabular-nums font-medium text-slate-900">
+                            IF {company.ifNumber}
+                          </span>
+                          <span className="block font-mono tabular-nums text-slate-500 truncate">
+                            {company.iceNumber ? `ICE ${company.iceNumber}` : 'ICE —'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">RC & Ville</span>
+                          <span className="font-mono tabular-nums text-slate-800">
+                            {company.rcNumber ? `RC ${company.rcNumber}` : '—'}
+                          </span>
+                          <span className="block text-slate-500 truncate">
+                            {company.city || '—'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {company.taxRegime && (
+                        <p className="text-[11px] text-slate-600 truncate">
+                          Régime : {company.taxRegime}
+                        </p>
+                      )}
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => openDetails(company.id)}
+                          className="flex-1 px-3 py-2 min-h-[40px] rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 text-center"
+                        >
+                          Fiche & Accès
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEdit(company)}
+                          className="flex-1 px-3 py-2 min-h-[40px] rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 text-center"
+                        >
+                          Modifier
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
@@ -771,7 +846,7 @@ export function ClientsPage() {
                 </div>
 
                 {/* Pagination */}
-                <div className="px-5 py-3.5 border-t border-slate-200 flex items-center justify-between gap-4 text-xs text-slate-600">
+                <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
                   <span className="tabular-nums">
                     Page {listData.page} sur {listData.totalPages} ·{' '}
                     {listData.total} entreprise
@@ -782,7 +857,7 @@ export function ClientsPage() {
                       type="button"
                       disabled={listData.page <= 1}
                       onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
                     >
                       <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Précédent</span>
@@ -793,7 +868,7 @@ export function ClientsPage() {
                       onClick={() =>
                         setPage((p) => Math.min(listData.totalPages, p + 1))
                       }
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
                     >
                       <span>Suivant</span>
                       <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -837,7 +912,7 @@ export function ClientsPage() {
 
           <form
             onSubmit={handleFormSubmit}
-            className="bg-white border border-slate-200 rounded-lg p-6 sm:p-8 space-y-6"
+            className="bg-white border border-slate-200 rounded-lg p-4 sm:p-8 space-y-6"
           >
             {formError && (
               <div
@@ -1159,7 +1234,7 @@ export function ClientsPage() {
               </div>
             </div>
 
-            <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
+            <div className="pt-4 border-t border-slate-200 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 sm:gap-3">
               <button
                 type="button"
                 onClick={() =>
@@ -1167,14 +1242,14 @@ export function ClientsPage() {
                     ? openDetails(selectedId)
                     : setView('LIST')
                 }
-                className="px-4 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+                className="px-4 py-2 min-h-[42px] sm:min-h-0 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 text-center"
               >
                 Annuler
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-5 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 disabled:opacity-60"
+                className="px-5 py-2 min-h-[42px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 disabled:opacity-60 text-center"
               >
                 {submitting
                   ? 'Enregistrement...'
@@ -1191,18 +1266,18 @@ export function ClientsPage() {
       {view === 'DETAIL' && (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => setView('LIST')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] sm:min-h-0 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Liste des clients</span>
               </button>
               {details && (
-                <div>
-                  <div className="flex items-center gap-2 text-xs text-slate-500">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                     <span>{details.company.legalForm}</span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">
@@ -1215,7 +1290,7 @@ export function ClientsPage() {
                       <StatusText status={details.company.status} />
                     )}
                   </div>
-                  <h2 className="text-lg font-semibold text-slate-900">
+                  <h2 className="text-lg font-semibold text-slate-900 break-words">
                     {details.company.companyName}
                   </h2>
                 </div>
@@ -1227,7 +1302,7 @@ export function ClientsPage() {
                 <button
                   type="button"
                   onClick={() => openEdit(details.company)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 w-full sm:w-auto"
                 >
                   <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Modifier la fiche</span>
@@ -1237,14 +1312,14 @@ export function ClientsPage() {
           </div>
 
           {loadingDetails || !details ? (
-            <div className="bg-white border border-slate-200 rounded-lg p-8 text-xs text-slate-500">
+            <div className="bg-white border border-slate-200 rounded-lg p-6 sm:p-8 text-xs text-slate-500">
               Chargement de la fiche détaillée...
             </div>
           ) : (
             <div className="space-y-6">
               {/* Company Details */}
               <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-                <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+                <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
                   <h3 className="text-sm font-semibold text-slate-900">
                     Informations légales, fiscales et coordonnées
                   </h3>
@@ -1253,7 +1328,7 @@ export function ClientsPage() {
                   </span>
                 </div>
 
-                <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 p-6 text-xs">
+                <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 p-4 sm:p-6 text-xs">
                   <div>
                     <dt className="text-slate-500">Identifiant Fiscal (IF)</dt>
                     <dd className="mt-1 font-mono tabular-nums font-medium text-slate-900">
@@ -1331,7 +1406,7 @@ export function ClientsPage() {
                   </div>
                 </dl>
 
-                <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 text-xs">
+                <div className="px-4 sm:px-6 py-4 bg-slate-50 border-t border-slate-200 text-xs">
                   <p className="font-medium text-slate-700">
                     Notes internes comptables (Admin uniquement — invisibles sur
                     le portail client)
@@ -1344,7 +1419,7 @@ export function ClientsPage() {
               </section>
 
               {/* Access Management */}
-              <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
+              <section className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-semibold text-slate-900">
@@ -1374,14 +1449,14 @@ export function ClientsPage() {
                       Code personnalisé optionnel pour réinitialisation (min. 8
                       caractères)
                     </label>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                       <input
                         id="reset-custom-code"
                         type="text"
                         value={customResetCode}
                         onChange={(e) => setCustomResetCode(e.target.value)}
                         placeholder="Laisser vide pour génération aléatoire"
-                        className="flex-1 px-3 py-2 text-xs font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+                        className="flex-1 min-w-0 px-3 py-2 text-xs font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-navy-900/20"
                       />
                       <button
                         type="button"
@@ -1391,7 +1466,7 @@ export function ClientsPage() {
                             company: details.company,
                           })
                         }
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap"
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap"
                       >
                         <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Réinitialiser le code</span>
@@ -1482,47 +1557,70 @@ export function ClientsPage() {
 
               {/* Activity History */}
               <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-                <div className="px-6 py-4 border-b border-slate-200">
+                <div className="px-4 sm:px-6 py-4 border-b border-slate-200">
                   <h3 className="text-sm font-semibold text-slate-900">
                     Historique d'activité de l'entreprise
                   </h3>
                 </div>
 
                 {details.activityHistory.length === 0 ? (
-                  <div className="p-6 text-xs text-slate-500">
+                  <div className="p-4 sm:p-6 text-xs text-slate-500">
                     Aucune activité enregistrée pour cette entreprise.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                          <th className="py-3 px-6">Horodatage (Casablanca)</th>
-                          <th className="py-3 px-4">Acteur</th>
-                          <th className="py-3 px-4">Événement</th>
-                          <th className="py-3 px-6 text-right">IP</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 text-xs">
-                        {details.activityHistory.map((log) => (
-                          <tr key={log.id} className="hover:bg-slate-50/70">
-                            <td className="py-3 px-6 font-mono tabular-nums text-slate-600 whitespace-nowrap">
-                              {formatDateTimeCasablanca(log.created_at)}
-                            </td>
-                            <td className="py-3 px-4 text-slate-700">
-                              {log.actor_label}
-                            </td>
-                            <td className="py-3 px-4 text-slate-900">
+                  <>
+                    <div className="md:hidden divide-y divide-slate-100 text-xs">
+                      {details.activityHistory.map((log) => (
+                        <div key={log.id} className="p-4 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-900">
                               {formatAuditAction(log.action)}
-                            </td>
-                            <td className="py-3 px-6 font-mono tabular-nums text-slate-500 text-right whitespace-nowrap">
+                            </span>
+                            <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
+                              {formatDateTimeCasablanca(log.created_at)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-slate-600">
+                            <span className="truncate">{log.actor_label}</span>
+                            <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
                               {log.ip_address || '—'}
-                            </td>
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="hidden md:block overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                            <th className="py-3 px-6">Horodatage (Casablanca)</th>
+                            <th className="py-3 px-4">Acteur</th>
+                            <th className="py-3 px-4">Événement</th>
+                            <th className="py-3 px-6 text-right">IP</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-xs">
+                          {details.activityHistory.map((log) => (
+                            <tr key={log.id} className="hover:bg-slate-50/70">
+                              <td className="py-3 px-6 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                                {formatDateTimeCasablanca(log.created_at)}
+                              </td>
+                              <td className="py-3 px-4 text-slate-700">
+                                {log.actor_label}
+                              </td>
+                              <td className="py-3 px-4 text-slate-900">
+                                {formatAuditAction(log.action)}
+                              </td>
+                              <td className="py-3 px-6 font-mono tabular-nums text-slate-500 text-right whitespace-nowrap">
+                                {log.ip_address || '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
               </section>
             </div>

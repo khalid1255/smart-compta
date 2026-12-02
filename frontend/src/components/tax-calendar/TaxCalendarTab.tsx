@@ -576,61 +576,63 @@ export function TaxCalendarTab({
     <div className="space-y-5">
       {/* Toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md self-start">
-          <button
-            type="button"
-            onClick={() => setViewMode('MONTH')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium whitespace-nowrap ${
-              viewMode === 'MONTH'
-                ? 'bg-white text-navy-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <CalendarIcon className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Mensuelle</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('WEEK')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium whitespace-nowrap ${
-              viewMode === 'WEEK'
-                ? 'bg-white text-navy-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Hebdomadaire</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('YEAR')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium whitespace-nowrap ${
-              viewMode === 'YEAR'
-                ? 'bg-white text-navy-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Annuelle</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('LIST')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium whitespace-nowrap ${
-              viewMode === 'LIST'
-                ? 'bg-white text-navy-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ListIcon className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Liste</span>
-          </button>
+        <div className="w-full lg:w-auto overflow-x-auto no-scrollbar">
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-md min-w-max">
+            <button
+              type="button"
+              onClick={() => setViewMode('MONTH')}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded text-xs font-medium whitespace-nowrap ${
+                viewMode === 'MONTH'
+                  ? 'bg-white text-navy-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CalendarIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Mensuelle</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('WEEK')}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded text-xs font-medium whitespace-nowrap ${
+                viewMode === 'WEEK'
+                  ? 'bg-white text-navy-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Hebdomadaire</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('YEAR')}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded text-xs font-medium whitespace-nowrap ${
+                viewMode === 'YEAR'
+                  ? 'bg-white text-navy-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Annuelle</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('LIST')}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded text-xs font-medium whitespace-nowrap ${
+                viewMode === 'LIST'
+                  ? 'bg-white text-navy-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ListIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Liste</span>
+            </button>
+          </div>
         </div>
 
         <button
           type="button"
           onClick={() => openCreateModal()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap self-start lg:self-auto"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap w-full sm:w-auto"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           <span>Nouvelle échéance</span>
@@ -695,7 +697,7 @@ export function TaxCalendarTab({
           ))}
         </select>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -715,7 +717,7 @@ export function TaxCalendarTab({
               value={monthFilter}
               onChange={(e) => setMonthFilter(e.target.value)}
               aria-label="Filtrer par mois"
-              className="px-2 py-2 text-xs border border-slate-200 rounded-md text-slate-700"
+              className="w-full sm:w-auto px-2.5 py-2 text-xs border border-slate-200 rounded-md text-slate-700"
             />
           )}
         </div>
@@ -739,24 +741,13 @@ export function TaxCalendarTab({
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                    <th className="py-3 px-5">Échéance & Période</th>
-                    <th className="py-3 px-4">Catégorie</th>
-                    <th className="py-3 px-4">Portée / Entreprise</th>
-                    <th className="py-3 px-4">Date limite</th>
-                    <th className="py-3 px-4">Déclaration / Paiement</th>
-                    <th className="py-3 px-4">Statut</th>
-                    <th className="py-3 px-5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {deadlines.map((dl) => (
-                    <tr key={dl.id} className="hover:bg-slate-50/70">
-                      <td className="py-3.5 px-5">
-                        <p className="font-semibold text-slate-900">
+            <>
+              <div className="md:hidden divide-y divide-slate-100 text-xs">
+                {deadlines.map((dl) => (
+                  <div key={dl.id} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 break-words">
                           {dl.title}
                         </p>
                         {(dl.periodLabel || dl.responsiblePerson) && (
@@ -766,104 +757,230 @@ export function TaxCalendarTab({
                               .join(' · ')}
                           </p>
                         )}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
-                        {dl.taxCategory}
-                      </td>
-                      <td className="py-3.5 px-4">{renderScopeCell(dl)}</td>
-                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-800 whitespace-nowrap">
-                        {formatDateCasablanca(dl.dueDate)}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
-                        {dl.declaredAt || dl.paidAt ? (
-                          <div className="space-y-0.5 font-mono tabular-nums">
-                            {dl.declaredAt && (
-                              <p>Décl. {formatDateCasablanca(dl.declaredAt)}</p>
-                            )}
-                            {dl.paidAt && (
-                              <p>Pay. {formatDateCasablanca(dl.paidAt)}</p>
-                            )}
-                          </div>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
+                      </div>
+                      <div className="shrink-0">
                         <StatusText status={dl.status} />
-                      </td>
-                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <select
-                            value={dl.status}
-                            aria-label={`Changer le statut de ${dl.title}`}
-                            onChange={(e) =>
-                              handleStatusChange(
-                                dl.id,
-                                e.target.value as DeadlineStatus
-                              )
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600">
+                      <span className="font-medium text-slate-700">
+                        {dl.taxCategory}
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        Échéance : {formatDateCasablanca(dl.dueDate)}
+                      </span>
+                    </div>
+
+                    <div className="text-slate-600">{renderScopeCell(dl)}</div>
+
+                    {(dl.declaredAt || dl.paidAt) && (
+                      <div className="flex flex-wrap gap-3 text-[11px] font-mono tabular-nums text-slate-500">
+                        {dl.declaredAt && (
+                          <span>Décl. {formatDateCasablanca(dl.declaredAt)}</span>
+                        )}
+                        {dl.paidAt && (
+                          <span>Pay. {formatDateCasablanca(dl.paidAt)}</span>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <select
+                        value={dl.status}
+                        aria-label={`Changer le statut de ${dl.title}`}
+                        onChange={(e) =>
+                          handleStatusChange(
+                            dl.id,
+                            e.target.value as DeadlineStatus
+                          )
+                        }
+                        className="flex-1 min-w-[130px] px-2.5 py-2 min-h-[38px] text-xs border border-slate-200 rounded bg-white text-slate-700"
+                      >
+                        {DEADLINE_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+
+                      {dl.status !== 'Déclarée' &&
+                        dl.status !== 'Payée' &&
+                        dl.status !== 'Annulée' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleStatusChange(dl.id, 'Payée')
                             }
-                            className="px-2 py-1 text-xs border border-slate-200 rounded bg-white text-slate-700"
+                            title="Marquer comme payée"
+                            className="inline-flex items-center gap-1 px-3 py-2 min-h-[38px] rounded border border-emerald-200 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 font-medium"
                           >
-                            {DEADLINE_STATUSES.map((st) => (
-                              <option key={st} value={st}>
-                                {st}
-                              </option>
-                            ))}
-                          </select>
-
-                          {dl.status !== 'Déclarée' &&
-                            dl.status !== 'Payée' &&
-                            dl.status !== 'Annulée' && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleStatusChange(dl.id, 'Payée')
-                                }
-                                title="Marquer comme payée"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-emerald-200 text-emerald-800 bg-emerald-50 hover:bg-emerald-100"
-                              >
-                                <CheckCircle2
-                                  className="h-3.5 w-3.5"
-                                  aria-hidden="true"
-                                />
-                                <span>Payée</span>
-                              </button>
-                            )}
-
-                          <button
-                            type="button"
-                            onClick={() => openDuplicateModal(dl)}
-                            title="Dupliquer l'échéance"
-                            aria-label="Dupliquer l'échéance"
-                            className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
-                          >
-                            <Copy className="h-3.5 w-3.5" />
+                            <CheckCircle2
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            <span>Payée</span>
                           </button>
+                        )}
 
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(dl)}
-                            aria-label="Modifier l'échéance"
-                            className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
+                      <button
+                        type="button"
+                        onClick={() => openDuplicateModal(dl)}
+                        title="Dupliquer l'échéance"
+                        aria-label="Dupliquer l'échéance"
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
 
-                          <button
-                            type="button"
-                            onClick={() => setDeletingItem(dl)}
-                            aria-label="Supprimer l'échéance"
-                            className="p-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(dl)}
+                        aria-label="Modifier l'échéance"
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setDeletingItem(dl)}
+                        aria-label="Supprimer l'échéance"
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded border border-red-200 text-red-700 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                      <th className="py-3 px-5">Échéance & Période</th>
+                      <th className="py-3 px-4">Catégorie</th>
+                      <th className="py-3 px-4">Portée / Entreprise</th>
+                      <th className="py-3 px-4">Date limite</th>
+                      <th className="py-3 px-4">Déclaration / Paiement</th>
+                      <th className="py-3 px-4">Statut</th>
+                      <th className="py-3 px-5 text-right">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {deadlines.map((dl) => (
+                      <tr key={dl.id} className="hover:bg-slate-50/70">
+                        <td className="py-3.5 px-5">
+                          <p className="font-semibold text-slate-900">
+                            {dl.title}
+                          </p>
+                          {(dl.periodLabel || dl.responsiblePerson) && (
+                            <p className="text-slate-500 mt-0.5">
+                              {[dl.periodLabel, dl.responsiblePerson]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
+                          {dl.taxCategory}
+                        </td>
+                        <td className="py-3.5 px-4">{renderScopeCell(dl)}</td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                          {formatDateCasablanca(dl.dueDate)}
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
+                          {dl.declaredAt || dl.paidAt ? (
+                            <div className="space-y-0.5 font-mono tabular-nums">
+                              {dl.declaredAt && (
+                                <p>Décl. {formatDateCasablanca(dl.declaredAt)}</p>
+                              )}
+                              {dl.paidAt && (
+                                <p>Pay. {formatDateCasablanca(dl.paidAt)}</p>
+                              )}
+                            </div>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <StatusText status={dl.status} />
+                        </td>
+                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <select
+                              value={dl.status}
+                              aria-label={`Changer le statut de ${dl.title}`}
+                              onChange={(e) =>
+                                handleStatusChange(
+                                  dl.id,
+                                  e.target.value as DeadlineStatus
+                                )
+                              }
+                              className="px-2 py-1 text-xs border border-slate-200 rounded bg-white text-slate-700"
+                            >
+                              {DEADLINE_STATUSES.map((st) => (
+                                <option key={st} value={st}>
+                                  {st}
+                                </option>
+                              ))}
+                            </select>
+
+                            {dl.status !== 'Déclarée' &&
+                              dl.status !== 'Payée' &&
+                              dl.status !== 'Annulée' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleStatusChange(dl.id, 'Payée')
+                                  }
+                                  title="Marquer comme payée"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-emerald-200 text-emerald-800 bg-emerald-50 hover:bg-emerald-100"
+                                >
+                                  <CheckCircle2
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                  <span>Payée</span>
+                                </button>
+                              )}
+
+                            <button
+                              type="button"
+                              onClick={() => openDuplicateModal(dl)}
+                              title="Dupliquer l'échéance"
+                              aria-label="Dupliquer l'échéance"
+                              className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(dl)}
+                              aria-label="Modifier l'échéance"
+                              className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setDeletingItem(dl)}
+                              aria-label="Supprimer l'échéance"
+                              className="p-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -871,79 +988,85 @@ export function TaxCalendarTab({
       {/* VIEW: MONTHLY */}
       {viewMode === 'MONTH' && (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+          <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setCalendarMonth((m) => shiftMonth(m, -1))}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Mois précédent</span>
+              <span className="hidden sm:inline">Mois précédent</span>
+              <span className="sm:hidden">Précédent</span>
             </button>
 
-            <h3 className="text-sm font-semibold text-slate-900 capitalize">
+            <h3 className="text-sm font-semibold text-slate-900 capitalize text-center">
               {formatMonthLabel(calendarMonth)}
             </h3>
 
             <button
               type="button"
               onClick={() => setCalendarMonth((m) => shiftMonth(m, 1))}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
-              <span>Mois suivant</span>
+              <span className="hidden sm:inline">Mois suivant</span>
+              <span className="sm:hidden">Suivant</span>
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-            {['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map((d) => (
-              <div key={d} className="py-2.5 px-3 text-center">
-                {d}
+          <div className="overflow-x-auto">
+            <div className="min-w-[680px]">
+              <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                {['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map((d) => (
+                  <div key={d} className="py-2.5 px-3 text-center">
+                    {d}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
 
-          <div className="grid grid-cols-7 divide-x divide-y divide-slate-100">
-            {calendarDays.map((cell, idx) => (
-              <div
-                key={idx}
-                className={`min-h-[116px] p-2 ${
-                  cell.day === null ? 'bg-slate-50/50' : 'bg-white'
-                }`}
-              >
-                {cell.day !== null && cell.dateStr && (
-                  <>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-mono tabular-nums text-slate-500">
-                        {cell.day}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => openCreateModal(cell.dateStr!)}
-                        title={`Ajouter le ${cell.dateStr}`}
-                        className="text-slate-300 hover:text-navy-900 text-xs leading-none"
-                      >
-                        +
-                      </button>
-                    </div>
-                    <div className="space-y-1">
-                      {cell.items.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => openEditModal(item)}
-                          className={`w-full text-left px-2 py-1 rounded text-[11px] border truncate ${itemColorClass(
-                            item.status
-                          )}`}
-                        >
-                          {item.taxCategory} · {item.title}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
+              <div className="grid grid-cols-7 divide-x divide-y divide-slate-100">
+                {calendarDays.map((cell, idx) => (
+                  <div
+                    key={idx}
+                    className={`min-h-[116px] p-2 ${
+                      cell.day === null ? 'bg-slate-50/50' : 'bg-white'
+                    }`}
+                  >
+                    {cell.day !== null && cell.dateStr && (
+                      <>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="text-xs font-mono tabular-nums text-slate-500">
+                            {cell.day}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openCreateModal(cell.dateStr!)}
+                            title={`Ajouter le ${cell.dateStr}`}
+                            className="text-slate-300 hover:text-navy-900 text-xs leading-none p-1"
+                          >
+                            +
+                          </button>
+                        </div>
+                        <div className="space-y-1">
+                          {cell.items.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => openEditModal(item)}
+                              className={`w-full text-left px-2 py-1 rounded text-[11px] border truncate ${itemColorClass(
+                                item.status
+                              )}`}
+                            >
+                              {item.taxCategory} · {item.title}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))}
               </div>
-            ))}
+            </div>
           </div>
         </div>
       )}
@@ -951,17 +1074,18 @@ export function TaxCalendarTab({
       {/* VIEW: WEEKLY */}
       {viewMode === 'WEEK' && (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+          <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setWeekAnchor((w) => addDays(w, -7))}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Semaine précédente</span>
+              <span className="hidden sm:inline">Semaine précédente</span>
+              <span className="sm:hidden">Précédente</span>
             </button>
 
-            <h3 className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
+            <h3 className="text-xs sm:text-sm font-semibold text-slate-900 font-mono tabular-nums text-center">
               {formatDateCasablanca(weekAnchor)} —{' '}
               {formatDateCasablanca(addDays(weekAnchor, 6))}
             </h3>
@@ -969,9 +1093,10 @@ export function TaxCalendarTab({
             <button
               type="button"
               onClick={() => setWeekAnchor((w) => addDays(w, 7))}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
-              <span>Semaine suivante</span>
+              <span className="hidden sm:inline">Semaine suivante</span>
+              <span className="sm:hidden">Suivante</span>
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
@@ -1026,19 +1151,20 @@ export function TaxCalendarTab({
       {/* VIEW: ANNUAL */}
       {viewMode === 'YEAR' && (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+          <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
               onClick={() =>
                 setCalendarYear((y) => String(Number(y) - 1))
               }
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Année précédente</span>
+              <span className="hidden sm:inline">Année précédente</span>
+              <span className="sm:hidden">Précédente</span>
             </button>
 
-            <h3 className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
+            <h3 className="text-sm font-semibold text-slate-900 font-mono tabular-nums text-center">
               Calendrier annuel {calendarYear}
             </h3>
 
@@ -1047,14 +1173,15 @@ export function TaxCalendarTab({
               onClick={() =>
                 setCalendarYear((y) => String(Number(y) + 1))
               }
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
-              <span>Année suivante</span>
+              <span className="hidden sm:inline">Année suivante</span>
+              <span className="sm:hidden">Suivante</span>
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {annualSummary.map((m) => (
               <button
                 key={m.monthKey}
@@ -1106,14 +1233,14 @@ export function TaxCalendarTab({
       {/* CREATE / EDIT MODAL */}
       {formOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
           aria-labelledby="deadline-modal-title"
         >
           <form
             onSubmit={handleFormSubmit}
-            className="w-full max-w-2xl bg-white border border-slate-200 rounded-lg p-6 space-y-4 my-8"
+            className="w-full max-w-2xl bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3
@@ -1327,7 +1454,7 @@ export function TaxCalendarTab({
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <label
                     htmlFor="dl-declared-at"
@@ -1428,18 +1555,18 @@ export function TaxCalendarTab({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
+                className="px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
               >
                 Annuler
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 text-xs font-medium text-white bg-navy-900 rounded-md hover:bg-navy-800 disabled:opacity-60"
+                className="px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium text-white bg-navy-900 rounded-md hover:bg-navy-800 disabled:opacity-60"
               >
                 {saving ? 'Enregistrement...' : 'Enregistrer'}
               </button>
@@ -1451,14 +1578,14 @@ export function TaxCalendarTab({
       {/* DUPLICATE MODAL */}
       {dupTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
           aria-labelledby="dup-modal-title"
         >
           <form
             onSubmit={handleDuplicateConfirm}
-            className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-6 space-y-4"
+            className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto"
           >
             <h3
               id="dup-modal-title"
@@ -1499,18 +1626,18 @@ export function TaxCalendarTab({
                 />
               </div>
             </div>
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setDupTarget(null)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-md"
+                className="px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium text-slate-700 border border-slate-200 rounded-md"
               >
                 Annuler
               </button>
               <button
                 type="submit"
                 disabled={duplicating}
-                className="px-4 py-2 text-xs font-medium text-white bg-navy-900 rounded-md hover:bg-navy-800 disabled:opacity-60"
+                className="px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium text-white bg-navy-900 rounded-md hover:bg-navy-800 disabled:opacity-60"
               >
                 {duplicating ? 'Duplication...' : 'Dupliquer'}
               </button>

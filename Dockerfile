@@ -36,11 +36,13 @@ COPY package.json server.ts ./
 COPY backend/src ./backend/src
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-RUN chmod 755 /usr/local/bin/docker-entrypoint.sh \
+RUN test -s /usr/local/bin/docker-entrypoint.sh \
+  && sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh \
+  && chmod 755 /usr/local/bin/docker-entrypoint.sh \
   && mkdir -p /data/documents /data/backups \
   && chown -R node:node /app /data
 
 EXPOSE 3000
 
-ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+ENTRYPOINT ["/bin/sh", "/usr/local/bin/docker-entrypoint.sh"]
 CMD ["node", "server.ts"]

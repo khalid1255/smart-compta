@@ -868,7 +868,7 @@ export function QuotationsPage({
 
         <form onSubmit={(e) => handleSubmitQuotation(e)} className="space-y-6">
           {/* Header Meta */}
-          <div className="bg-white border border-slate-200 rounded-lg p-6 grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
+          <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
             <div className="md:col-span-2">
               <label className="block font-medium text-slate-700 mb-1">
                 Entreprise cliente *
@@ -917,7 +917,7 @@ export function QuotationsPage({
           </div>
 
           {/* Add Service Controls */}
-          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">
@@ -934,7 +934,7 @@ export function QuotationsPage({
                   value={selectedCatalogServiceId}
                   onChange={(e) => setSelectedCatalogServiceId(e.target.value)}
                   aria-label="Choisir une prestation du catalogue"
-                  className="px-3 py-2 text-xs border border-slate-200 rounded-md bg-white max-w-xs"
+                  className="px-3 py-2 text-xs border border-slate-200 rounded-md bg-white w-full sm:w-auto sm:max-w-xs"
                 >
                   <option value="">Choisir dans le catalogue...</option>
                   {catalogServices.map((s) => (
@@ -947,7 +947,7 @@ export function QuotationsPage({
                   type="button"
                   disabled={!selectedCatalogServiceId}
                   onClick={handleAddCatalogLine}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-50 whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-50 whitespace-nowrap"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Ajouter du catalogue</span>
@@ -955,7 +955,7 @@ export function QuotationsPage({
                 <button
                   type="button"
                   onClick={handleAddCustomLine}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 whitespace-nowrap"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Ligne personnalisée</span>
@@ -985,7 +985,7 @@ export function QuotationsPage({
                       key={line.key}
                       className="border border-slate-200 rounded-md p-4 bg-slate-50/40 space-y-3 text-xs"
                     >
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-medium text-slate-700">
                           Ligne {index + 1} · {line.categoryName}
                         </span>
@@ -1153,7 +1153,7 @@ export function QuotationsPage({
 
           {/* Discounts, Additional Fees, Notes & Totals */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-6 space-y-4 text-xs">
+            <div className="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4 text-xs">
               <h3 className="text-sm font-semibold text-slate-900">
                 Remise globale, frais additionnels et conditions
               </h3>
@@ -1272,7 +1272,7 @@ export function QuotationsPage({
             </div>
 
             {/* Live Totals & Save Actions */}
-            <div className="bg-white border border-slate-200 rounded-lg p-6 flex flex-col justify-between space-y-6">
+            <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 flex flex-col justify-between space-y-6">
               <div className="space-y-3">
                 <h3 className="text-sm font-semibold text-slate-900">
                   Récapitulatif financier
@@ -1350,24 +1350,24 @@ export function QuotationsPage({
     return (
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => setViewMode('list')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Liste des devis</span>
             </button>
-            <div>
-              <div className="flex items-center gap-2 text-xs text-slate-500">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                 <span className="font-mono tabular-nums font-semibold text-slate-900">
                   {q.reference}
                 </span>
                 <span aria-hidden="true">·</span>
                 <StatusText status={q.status} />
               </div>
-              <h2 className="text-lg font-semibold text-slate-900">
+              <h2 className="text-lg font-semibold text-slate-900 break-words">
                 {q.clientSnapshot.companyName}
               </h2>
             </div>
@@ -1482,7 +1482,7 @@ export function QuotationsPage({
         )}
 
         {/* Snapshot Info */}
-        <div className="bg-white border border-slate-200 rounded-lg p-6 grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 text-xs">
           <div>
             <p className="text-slate-500">Client (instantané du devis)</p>
             <p className="font-semibold text-slate-900 mt-1">
@@ -1550,7 +1550,71 @@ export function QuotationsPage({
 
         {/* Items Table */}
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-slate-100 text-xs">
+            {(q.items || []).map((it) => (
+              <div key={it.id} className="p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900 break-words">
+                      {it.label}
+                    </p>
+                    {(it.categoryName || it.description) && (
+                      <p className="text-slate-500 mt-0.5 text-[11px]">
+                        {[it.categoryName, it.description]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                  <span className="font-mono tabular-nums font-semibold text-slate-900 shrink-0">
+                    {formatMad(it.lineTtc)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-100 rounded p-2">
+                  <span>
+                    Qté : <strong className="font-mono tabular-nums text-slate-800">{it.quantity} {it.unitLabel}</strong>
+                  </span>
+                  <span className="text-right">
+                    P.U. HT : <strong className="font-mono tabular-nums text-slate-800">{formatMad(it.unitPrice)}</strong>
+                  </span>
+                  <span>
+                    TVA : {it.isTvaExempt ? 'Exonéré' : `${it.tvaRate}%`}
+                    {it.discountPercent > 0 ? ` · Remise ${it.discountPercent}%` : ''}
+                  </span>
+                  <span className="text-right">
+                    HT : <strong className="font-mono tabular-nums text-slate-800">{formatMad(it.lineHt)}</strong>
+                  </span>
+                </div>
+              </div>
+            ))}
+            {q.additionalFees > 0 && (
+              <div className="p-4 bg-slate-50/50 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-slate-900">
+                    {q.additionalFeesLabel || 'Frais additionnels'}
+                  </span>
+                  <span className="font-mono tabular-nums font-semibold text-slate-900">
+                    {formatMad(
+                      q.additionalFees *
+                        (1 +
+                          (q.additionalFeesIsTvaExempt
+                            ? 0
+                            : q.additionalFeesTvaRate) /
+                            100)
+                    )}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                  HT {formatMad(q.additionalFees)} · TVA{' '}
+                  {q.additionalFeesIsTvaExempt
+                    ? 'Exonéré'
+                    : `${q.additionalFeesTvaRate}%`}
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
@@ -1772,7 +1836,7 @@ export function QuotationsPage({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => {
@@ -1781,7 +1845,7 @@ export function QuotationsPage({
                 setSettingsModalOpen(true);
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 whitespace-nowrap flex-1 sm:flex-initial"
           >
             <Settings className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Identité & PDF</span>
@@ -1789,7 +1853,7 @@ export function QuotationsPage({
           <button
             type="button"
             onClick={openNewQuotation}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium bg-navy-900 text-white hover:bg-navy-800 whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium bg-navy-900 text-white hover:bg-navy-800 whitespace-nowrap flex-1 sm:flex-initial"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Nouveau devis</span>
@@ -1928,141 +1992,256 @@ export function QuotationsPage({
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-5">Numéro</th>
-                  <th className="py-3 px-4">Entreprise cliente</th>
-                  <th className="py-3 px-4">Émission · Validité</th>
-                  <th className="py-3 px-4 text-right">Montant TTC</th>
-                  <th className="py-3 px-4">Statut</th>
-                  <th className="py-3 px-5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {quotations.map((q) => (
-                  <tr key={q.id} className="hover:bg-slate-50/70">
-                    <td className="py-3.5 px-5 font-mono tabular-nums font-semibold text-navy-900 whitespace-nowrap">
+          <>
+            <div className="md:hidden divide-y divide-slate-100 text-xs">
+              {quotations.map((q) => (
+                <div key={q.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
                       <button
                         type="button"
                         onClick={() => openDetailQuotation(q.id)}
-                        className="hover:underline"
+                        className="font-mono tabular-nums font-semibold text-navy-900 hover:underline"
                       >
                         {q.reference}
                       </button>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <p className="font-medium text-slate-900">
+                      <p className="font-medium text-slate-900 mt-0.5 break-words">
                         {q.companyName}
                       </p>
-                      <p className="text-slate-500 font-mono tabular-nums">
+                      <p className="text-[11px] text-slate-500 font-mono tabular-nums">
                         IF {q.companyIf}
                       </p>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
-                      {formatDateCasablanca(q.issueDate)} →{' '}
-                      {formatDateCasablanca(q.validUntil)}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
-                      {formatMad(q.totalTtc)}
-                    </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="font-mono tabular-nums font-semibold text-slate-900">
+                        {formatMad(q.totalTtc)}
+                      </p>
                       <StatusText status={q.status} />
-                      {q.linkedInvoice && (
-                        <p className="mt-0.5 text-[11px] font-mono tabular-nums text-emerald-700">
-                          {q.linkedInvoice.reference} · {q.linkedInvoice.status}
-                        </p>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <span className="font-mono tabular-nums">
+                      {formatDateCasablanca(q.issueDate)} → {formatDateCasablanca(q.validUntil)}
+                    </span>
+                    {q.linkedInvoice && (
+                      <span className="font-mono tabular-nums text-emerald-700 font-medium">
+                        {q.linkedInvoice.reference} · {q.linkedInvoice.status}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openDetailQuotation(q.id)}
+                      className="px-3 py-1.5 min-h-[38px] rounded border border-slate-200 text-slate-700 hover:bg-slate-50 font-medium"
+                    >
+                      Détail
+                    </button>
+                    {(q.status === 'Accepté' || Boolean(q.linkedInvoice)) && (
+                      <button
+                        type="button"
+                        disabled={Boolean(q.linkedInvoice) || convertingId === q.id}
+                        onClick={() => handleConvertToInvoice(q)}
+                        className={`px-3 py-1.5 min-h-[38px] rounded font-medium transition-colors ${
+                          q.linkedInvoice
+                            ? 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                            : 'bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60'
+                        }`}
+                      >
+                        {convertingId === q.id
+                          ? 'Conversion...'
+                          : 'Convertir en facture'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewQuotation({ id: q.id, reference: q.reference })
+                      }
+                      aria-label={`Aperçu PDF ${q.reference}`}
+                      className="p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                    </button>
+                    <a
+                      href={`/api/admin/quotations/${q.id}/pdf`}
+                      download={`${q.reference}.pdf`}
+                      aria-label={`Télécharger PDF ${q.reference}`}
+                      className="p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded bg-navy-900 text-white hover:bg-navy-800"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicate(q.id)}
+                      aria-label={`Dupliquer ${q.reference}`}
+                      className="p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </button>
+                    {q.status === 'Brouillon' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditQuotation(q.id)}
+                          aria-label={`Modifier ${q.reference}`}
+                          className="p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteQuote(q)}
+                          aria-label={`Supprimer ${q.reference}`}
+                          className="p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded border border-red-200 text-red-700 hover:bg-red-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-5">Numéro</th>
+                    <th className="py-3 px-4">Entreprise cliente</th>
+                    <th className="py-3 px-4">Émission · Validité</th>
+                    <th className="py-3 px-4 text-right">Montant TTC</th>
+                    <th className="py-3 px-4">Statut</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {quotations.map((q) => (
+                    <tr key={q.id} className="hover:bg-slate-50/70">
+                      <td className="py-3.5 px-5 font-mono tabular-nums font-semibold text-navy-900 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => openDetailQuotation(q.id)}
-                          className="px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                          className="hover:underline"
                         >
-                          Détail
+                          {q.reference}
                         </button>
-                        {(q.status === 'Accepté' || Boolean(q.linkedInvoice)) && (
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <p className="font-medium text-slate-900">
+                          {q.companyName}
+                        </p>
+                        <p className="text-slate-500 font-mono tabular-nums">
+                          IF {q.companyIf}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                        {formatDateCasablanca(q.issueDate)} →{' '}
+                        {formatDateCasablanca(q.validUntil)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                        {formatMad(q.totalTtc)}
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <StatusText status={q.status} />
+                        {q.linkedInvoice && (
+                          <p className="mt-0.5 text-[11px] font-mono tabular-nums text-emerald-700">
+                            {q.linkedInvoice.reference} · {q.linkedInvoice.status}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            disabled={
-                              Boolean(q.linkedInvoice) || convertingId === q.id
-                            }
-                            onClick={() => handleConvertToInvoice(q)}
-                            title={
-                              q.linkedInvoice
-                                ? `Facture déjà créée : ${q.linkedInvoice.reference}`
-                                : `Convertir ${q.reference} en facture`
-                            }
-                            className={`px-2.5 py-1.5 rounded font-medium transition-colors ${
-                              q.linkedInvoice
-                                ? 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
-                                : 'bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60'
-                            }`}
+                            onClick={() => openDetailQuotation(q.id)}
+                            className="px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
                           >
-                            {convertingId === q.id
-                              ? 'Conversion...'
-                              : 'Convertir en facture'}
+                            Détail
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPreviewQuotation({
-                              id: q.id,
-                              reference: q.reference,
-                            })
-                          }
-                          aria-label={`Aperçu PDF ${q.reference}`}
-                          className="p-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                        </button>
-                        <a
-                          href={`/api/admin/quotations/${q.id}/pdf`}
-                          download={`${q.reference}.pdf`}
-                          aria-label={`Télécharger PDF ${q.reference}`}
-                          className="p-1.5 rounded bg-navy-900 text-white hover:bg-navy-800"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => handleDuplicate(q.id)}
-                          aria-label={`Dupliquer ${q.reference}`}
-                          className="p-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                        </button>
-                        {q.status === 'Brouillon' && (
-                          <>
+                          {(q.status === 'Accepté' || Boolean(q.linkedInvoice)) && (
                             <button
                               type="button"
-                              onClick={() => openEditQuotation(q.id)}
-                              aria-label={`Modifier ${q.reference}`}
-                              className="p-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                              disabled={
+                                Boolean(q.linkedInvoice) || convertingId === q.id
+                              }
+                              onClick={() => handleConvertToInvoice(q)}
+                              title={
+                                q.linkedInvoice
+                                  ? `Facture déjà créée : ${q.linkedInvoice.reference}`
+                                  : `Convertir ${q.reference} en facture`
+                              }
+                              className={`px-2.5 py-1.5 rounded font-medium transition-colors ${
+                                q.linkedInvoice
+                                  ? 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                                  : 'bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60'
+                              }`}
                             >
-                              <Edit3 className="h-3.5 w-3.5" />
+                              {convertingId === q.id
+                                ? 'Conversion...'
+                                : 'Convertir en facture'}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteQuote(q)}
-                              aria-label={`Supprimer ${q.reference}`}
-                              className="p-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewQuotation({
+                                id: q.id,
+                                reference: q.reference,
+                              })
+                            }
+                            aria-label={`Aperçu PDF ${q.reference}`}
+                            className="p-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                          </button>
+                          <a
+                            href={`/api/admin/quotations/${q.id}/pdf`}
+                            download={`${q.reference}.pdf`}
+                            aria-label={`Télécharger PDF ${q.reference}`}
+                            className="p-1.5 rounded bg-navy-900 text-white hover:bg-navy-800"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleDuplicate(q.id)}
+                            aria-label={`Dupliquer ${q.reference}`}
+                            className="p-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+                          {q.status === 'Brouillon' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEditQuotation(q.id)}
+                                aria-label={`Modifier ${q.reference}`}
+                                className="p-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteQuote(q)}
+                                aria-label={`Supprimer ${q.reference}`}
+                                className="p-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {totalPages > 1 && (
@@ -2107,11 +2286,11 @@ export function QuotationsPage({
 
       {confirmDeleteQuote && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+          <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4">
             <h3 className="text-sm font-semibold text-slate-900">
               Supprimer le brouillon
             </h3>
@@ -2122,11 +2301,11 @@ export function QuotationsPage({
               </strong>{' '}
               ?
             </p>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmDeleteQuote(null)}
-                className="px-4 py-2 rounded-md text-xs border border-slate-200 text-slate-700"
+                className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs border border-slate-200 text-slate-700"
               >
                 Annuler
               </button>
@@ -2134,7 +2313,7 @@ export function QuotationsPage({
                 type="button"
                 disabled={deleting}
                 onClick={handleDeleteDraft}
-                className="px-4 py-2 rounded-md text-xs bg-red-700 text-white hover:bg-red-800"
+                className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs bg-red-700 text-white hover:bg-red-800"
               >
                 {deleting ? 'Suppression...' : 'Supprimer'}
               </button>
@@ -2146,27 +2325,28 @@ export function QuotationsPage({
       {/* Business & PDF Settings Modal */}
       {settingsModalOpen && settingsForm && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-2xl max-h-[90vh] bg-white border border-slate-200 rounded-lg flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div className="w-full max-w-2xl max-h-[92dvh] bg-white border border-slate-200 rounded-lg flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
               <h3 className="text-sm font-semibold text-slate-900">
                 Identité du cabinet & Paramètres des devis PDF
               </h3>
               <button
                 type="button"
                 onClick={() => setSettingsModalOpen(false)}
+                className="p-1.5 rounded text-slate-500 hover:text-slate-900"
                 aria-label="Fermer"
               >
-                <X className="h-4 w-4 text-slate-500" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
             <form
               onSubmit={handleSaveSettings}
-              className="p-6 space-y-4 overflow-y-auto text-xs"
+              className="p-4 sm:p-6 space-y-4 overflow-y-auto text-xs"
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -2186,16 +2366,16 @@ export function QuotationsPage({
                     className="w-full px-3 py-2 border border-slate-200 rounded-md"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block font-medium text-slate-700 mb-1">
                     Logo du cabinet (PNG ou JPG, max 320 Ko)
                   </label>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <input
                       type="file"
                       accept="image/png,image/jpeg"
                       onChange={handleLogoUpload}
-                      className="text-xs text-slate-600"
+                      className="text-xs text-slate-600 w-full min-w-0 max-w-full"
                     />
                     {settingsForm.logoUrl && (
                       <button
@@ -2421,18 +2601,18 @@ export function QuotationsPage({
                 />
               </div>
 
-              <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
+              <div className="pt-3 border-t border-slate-200 flex flex-col-reverse sm:flex-row justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setSettingsModalOpen(false)}
-                  className="px-4 py-2 rounded-md border border-slate-200 text-slate-700"
+                  className="px-4 py-2 min-h-[42px] sm:min-h-0 rounded-md border border-slate-200 text-slate-700"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
                   disabled={savingSettings}
-                  className="px-4 py-2 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
+                  className="px-4 py-2 min-h-[42px] sm:min-h-0 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
                 >
                   {savingSettings ? 'Enregistrement...' : 'Enregistrer'}
                 </button>

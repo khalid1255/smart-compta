@@ -72,7 +72,7 @@ export function FinancePage({
   return (
     <div className="space-y-6">
       {/* Sub-navigation bar */}
-      <div className="bg-white border border-slate-200 rounded-lg p-2 flex flex-wrap gap-1">
+      <div className="bg-white border border-slate-200 rounded-lg p-1.5 sm:p-2 flex items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap">
         {TABS.map((t) => {
           const isActive = t.id === activeTab;
           return (
@@ -80,7 +80,7 @@ export function FinancePage({
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`px-3.5 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`px-3.5 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 isActive
                   ? 'bg-navy-900 text-white'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'

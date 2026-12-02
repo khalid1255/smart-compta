@@ -110,70 +110,141 @@ export function CompanyComplianceTab({
             Aucune entreprise ne correspond aux filtres sélectionnés.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-5">Entreprise</th>
-                  <th className="py-3 px-4 text-right">Total</th>
-                  <th className="py-3 px-4 text-right">En attente</th>
-                  <th className="py-3 px-4 text-right">Déclarées / Payées</th>
-                  <th className="py-3 px-4 text-right">En retard</th>
-                  <th className="py-3 px-4 text-right">Conformité</th>
-                  <th className="py-3 px-4">Prochaine échéance</th>
-                  <th className="py-3 px-5 text-right">Calendrier</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {items.map((row) => (
-                  <tr key={row.companyId} className="hover:bg-slate-50/70">
-                    <td className="py-3.5 px-5">
-                      <p className="font-semibold text-slate-900">
+          <>
+            {/* Mobile cards (< md) */}
+            <div className="md:hidden divide-y divide-slate-200">
+              {items.map((row) => (
+                <div key={row.companyId} className="p-4 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 break-words">
                         {row.companyName}
                       </p>
                       <p className="text-slate-500 font-mono tabular-nums mt-0.5">
                         IF {row.ifNumber} · {row.legalForm}
                       </p>
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700">
-                      {row.totalCount}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-medium text-amber-700">
-                      {row.pendingCount}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums text-emerald-700">
-                      {row.declaredCount + row.paidCount}
-                    </td>
-                    <td
-                      className={`py-3.5 px-4 text-right font-mono tabular-nums font-semibold ${
-                        row.overdueCount > 0 ? 'text-red-700' : 'text-slate-500'
-                      }`}
-                    >
-                      {row.overdueCount}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-navy-900">
+                    </div>
+                    <span className="font-mono tabular-nums font-semibold text-navy-900 shrink-0">
                       {row.complianceRate}%
-                    </td>
-                    <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                    <div>
+                      <span className="text-slate-500 block">Total / Attente</span>
+                      <span className="font-mono tabular-nums text-slate-800">
+                        {row.totalCount} total ·{' '}
+                        <span className="text-amber-700 font-medium">
+                          {row.pendingCount} att.
+                        </span>
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Soldées / Retard</span>
+                      <span className="font-mono tabular-nums">
+                        <span className="text-emerald-700">
+                          {row.declaredCount + row.paidCount} sold.
+                        </span>{' '}
+                        ·{' '}
+                        <span
+                          className={
+                            row.overdueCount > 0
+                              ? 'text-red-700 font-semibold'
+                              : 'text-slate-500'
+                          }
+                        >
+                          {row.overdueCount} ret.
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] font-mono tabular-nums text-slate-600">
+                      Prochaine :{' '}
                       {row.nextDueDate
                         ? formatDateCasablanca(row.nextDueDate)
                         : '—'}
-                    </td>
-                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => onSelectCompany(row.companyId)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 text-navy-900 hover:bg-slate-50 font-medium"
-                      >
-                        <span>Voir échéances</span>
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </td>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectCompany(row.companyId)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded border border-slate-200 text-navy-900 hover:bg-slate-50 font-medium"
+                    >
+                      <span>Voir échéances</span>
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop table (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-5">Entreprise</th>
+                    <th className="py-3 px-4 text-right">Total</th>
+                    <th className="py-3 px-4 text-right">En attente</th>
+                    <th className="py-3 px-4 text-right">Déclarées / Payées</th>
+                    <th className="py-3 px-4 text-right">En retard</th>
+                    <th className="py-3 px-4 text-right">Conformité</th>
+                    <th className="py-3 px-4">Prochaine échéance</th>
+                    <th className="py-3 px-5 text-right">Calendrier</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {items.map((row) => (
+                    <tr key={row.companyId} className="hover:bg-slate-50/70">
+                      <td className="py-3.5 px-5">
+                        <p className="font-semibold text-slate-900">
+                          {row.companyName}
+                        </p>
+                        <p className="text-slate-500 font-mono tabular-nums mt-0.5">
+                          IF {row.ifNumber} · {row.legalForm}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700">
+                        {row.totalCount}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-medium text-amber-700">
+                        {row.pendingCount}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-emerald-700">
+                        {row.declaredCount + row.paidCount}
+                      </td>
+                      <td
+                        className={`py-3.5 px-4 text-right font-mono tabular-nums font-semibold ${
+                          row.overdueCount > 0 ? 'text-red-700' : 'text-slate-500'
+                        }`}
+                      >
+                        {row.overdueCount}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-navy-900">
+                        {row.complianceRate}%
+                      </td>
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                        {row.nextDueDate
+                          ? formatDateCasablanca(row.nextDueDate)
+                          : '—'}
+                      </td>
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => onSelectCompany(row.companyId)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 text-navy-900 hover:bg-slate-50 font-medium"
+                        >
+                          <span>Voir échéances</span>
+                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

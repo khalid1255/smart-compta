@@ -330,14 +330,14 @@ export function GoogleDriveAdminPanel({
       )}
 
       {/* Connection & Shared Folder Card */}
-      <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
+      <section className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3 min-w-0">
             <div className="h-10 w-10 rounded-md bg-navy-900 text-gold-400 flex items-center justify-center shrink-0">
               <Cloud className="h-5 w-5" aria-hidden="true" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-semibold text-slate-900">
                   Connexion Google Drive — Dossier juridique partagé
                 </h2>
@@ -352,13 +352,13 @@ export function GoogleDriveAdminPanel({
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5 break-words">
                 {status?.connected
                   ? `Compte cabinet connecté : ${status.googleEmail || 'Compte Google'}${status.lastSyncAt ? ` · Dernière synchro : ${formatDateTimeCasablanca(status.lastSyncAt)}` : ''}`
                   : 'Connectez le compte Google Drive du cabinet pour analyser le dossier partagé unique et classer les actes par entreprise.'}
               </p>
               {status?.lastSyncError && (
-                <p className="text-xs text-red-700 mt-1">
+                <p className="text-xs text-red-700 mt-1 break-words">
                   Dernière erreur : {status.lastSyncError}
                 </p>
               )}
@@ -372,7 +372,7 @@ export function GoogleDriveAdminPanel({
                   type="button"
                   onClick={handleSync}
                   disabled={syncing || !status.rootFolderId}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 disabled:opacity-50"
                 >
                   <FolderSync
                     className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`}
@@ -386,7 +386,7 @@ export function GoogleDriveAdminPanel({
                 <button
                   type="button"
                   onClick={() => setDisconnectOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium text-red-700 bg-white border border-red-200 hover:bg-red-50"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-red-700 bg-white border border-red-200 hover:bg-red-50"
                 >
                   <Unlink className="h-3.5 w-3.5" />
                   <span>Déconnecter</span>
@@ -397,7 +397,7 @@ export function GoogleDriveAdminPanel({
                 type="button"
                 onClick={handleStartOAuth}
                 disabled={startingOAuth || !status?.oauthConfigured}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 disabled:opacity-50"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 disabled:opacity-50"
               >
                 <Link2 className="h-3.5 w-3.5" />
                 <span>
@@ -411,7 +411,7 @@ export function GoogleDriveAdminPanel({
         </div>
 
         {pendingAuthUrl && (
-          <div className="p-3 rounded-md bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 text-xs">
+          <div className="p-3 rounded-md bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <span className="text-slate-700">
               Si la redirection automatique ne s’ouvre pas dans cet onglet, ouvrez l’écran de consentement Google :
             </span>
@@ -419,7 +419,7 @@ export function GoogleDriveAdminPanel({
               href={pendingAuthUrl}
               target="_top"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded-md font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap"
             >
               <span>Autoriser sur Google</span>
               <ExternalLink className="h-3.5 w-3.5" />
@@ -455,7 +455,7 @@ export function GoogleDriveAdminPanel({
           <button
             type="submit"
             disabled={savingFolder || !folderIdInput.trim()}
-            className="px-4 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+            className="w-full sm:w-auto px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
           >
             {savingFolder ? 'Vérification...' : 'Enregistrer le dossier'}
           </button>
@@ -494,7 +494,7 @@ export function GoogleDriveAdminPanel({
 
       {/* Triage & Legal Index Table */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
               Révision des correspondances & index juridique
@@ -504,11 +504,11 @@ export function GoogleDriveAdminPanel({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
             <select
               value={matchFilter}
               onChange={(e) => setMatchFilter(e.target.value)}
-              className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+              className="w-full sm:w-auto px-3 py-2 sm:py-1.5 text-xs bg-white border border-slate-300 rounded-md"
             >
               <option value="NEEDS_REVIEW">
                 À vérifier (Ambigus & Non identifiés)
@@ -523,7 +523,7 @@ export function GoogleDriveAdminPanel({
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+              className="w-full sm:w-auto px-3 py-2 sm:py-1.5 text-xs bg-white border border-slate-300 rounded-md"
             >
               <option value="ALL">Toutes catégories</option>
               {LEGAL_DOCUMENT_CATEGORIES.map((c) => (
@@ -538,23 +538,23 @@ export function GoogleDriveAdminPanel({
                 e.preventDefault();
                 setSearchQuery(searchInput);
               }}
-              className="flex items-center gap-1.5"
+              className="flex items-center gap-1.5 w-full sm:w-auto"
             >
-              <div className="relative">
+              <div className="relative flex-1 sm:flex-none">
                 <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
                   placeholder="Rechercher..."
-                  className="pl-8 pr-2.5 py-1.5 text-xs border border-slate-300 rounded-md w-44"
+                  className="w-full sm:w-44 pl-8 pr-2.5 py-2 sm:py-1.5 text-xs border border-slate-300 rounded-md"
                 />
               </div>
               <button
                 type="button"
                 onClick={loadAll}
                 aria-label="Actualiser"
-                className="p-1.5 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50"
+                className="p-2 sm:p-1.5 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 shrink-0"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
               </button>
@@ -569,113 +569,212 @@ export function GoogleDriveAdminPanel({
             Aucun document dans cette file de filtre.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-6">Fichier Google Drive</th>
-                  <th className="py-3 px-4">Entreprise affectée</th>
-                  <th className="py-3 px-4">Catégorie juridique</th>
-                  <th className="py-3 px-4">Correspondance</th>
-                  <th className="py-3 px-6 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {overview.items.map((doc) => (
-                  <tr key={doc.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-6">
-                      <p className="font-medium text-slate-900">{doc.title}</p>
-                      <p className="text-[11px] font-mono text-slate-500 truncate max-w-xs">
+          <>
+            {/* Mobile cards (< md) */}
+            <div className="md:hidden divide-y divide-slate-200">
+              {overview.items.map((doc) => (
+                <div key={doc.id} className="p-4 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 break-words">
+                        {doc.title}
+                      </p>
+                      <p className="text-[11px] font-mono text-slate-500 break-all mt-0.5">
                         {doc.driveSubfolderName
                           ? `${doc.driveSubfolderName} / ${doc.driveName}`
                           : doc.driveName}
                       </p>
-                      <p className="text-[11px] font-mono tabular-nums text-slate-400">
-                        {doc.fileSize !== null
-                          ? formatFileSize(doc.fileSize)
-                          : 'Google Doc'}
-                      </p>
-                    </td>
-                    <td className="py-3 px-4">
-                      {doc.companyName ? (
-                        <div>
-                          <p className="font-medium text-slate-900">
-                            {doc.companyName}
-                          </p>
-                          <p className="text-[11px] font-mono text-slate-500">
-                            IF {doc.companyIf}
-                          </p>
-                        </div>
-                      ) : (
-                        <div>
-                          <span className="text-amber-800 font-medium">
-                            Non affecté
-                          </span>
-                          {doc.candidateCompanyIds.length > 0 && (
-                            <p className="text-[11px] text-slate-500 mt-0.5">
-                              Candidats :{' '}
-                              {doc.candidateCompanyIds
-                                .map((id) => companyById.get(id)?.companyName || `#${id}`)
-                                .join(', ')}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-slate-700">
-                      {doc.legalCategory}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`font-medium ${
-                          doc.matchStatus === 'AMBIGUOUS'
-                            ? 'text-amber-700'
-                            : doc.matchStatus === 'UNMATCHED'
-                              ? 'text-red-700'
-                              : 'text-emerald-700'
-                        }`}
-                      >
-                        {doc.matchStatus === 'AMBIGUOUS'
-                          ? 'Ambigu — à confirmer'
+                    </div>
+                    <span
+                      className={`shrink-0 font-medium text-[11px] ${
+                        doc.matchStatus === 'AMBIGUOUS'
+                          ? 'text-amber-700'
                           : doc.matchStatus === 'UNMATCHED'
-                            ? 'Non identifié'
-                            : doc.matchStatus === 'MANUAL'
-                              ? 'Validé manuellement'
-                              : 'Identifié'}
+                            ? 'text-red-700'
+                            : 'text-emerald-700'
+                      }`}
+                    >
+                      {doc.matchStatus === 'AMBIGUOUS'
+                        ? 'Ambigu'
+                        : doc.matchStatus === 'UNMATCHED'
+                          ? 'Non identifié'
+                          : doc.matchStatus === 'MANUAL'
+                            ? 'Validé'
+                            : 'Identifié'}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                    <span>{doc.legalCategory}</span>
+                    <span className="font-mono tabular-nums text-slate-400">
+                      {doc.fileSize !== null
+                        ? formatFileSize(doc.fileSize)
+                        : 'Google Doc'}
+                    </span>
+                  </div>
+
+                  {doc.companyName ? (
+                    <p className="text-xs text-slate-800">
+                      <span className="font-medium">{doc.companyName}</span>{' '}
+                      <span className="font-mono text-[11px] text-slate-500">
+                        (IF {doc.companyIf})
                       </span>
-                    </td>
-                    <td className="py-3 px-6 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setPreviewDoc(doc)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          <span>Aperçu</span>
-                        </button>
-                        <a
-                          href={`/api/admin/legal-dossier/documents/${doc.id}/download`}
-                          download={doc.driveName}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => openAssignModal(doc)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
-                        >
-                          <UserCheck className="h-3.5 w-3.5" />
-                          <span>Affecter</span>
-                        </button>
-                      </div>
-                    </td>
+                    </p>
+                  ) : (
+                    <div className="text-xs">
+                      <span className="text-amber-800 font-medium">
+                        Non affecté
+                      </span>
+                      {doc.candidateCompanyIds.length > 0 && (
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Candidats :{' '}
+                          {doc.candidateCompanyIds
+                            .map((id) => companyById.get(id)?.companyName || `#${id}`)
+                            .join(', ')}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDoc(doc)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>Aperçu</span>
+                    </button>
+                    <a
+                      href={`/api/admin/legal-dossier/documents/${doc.id}/download`}
+                      download={doc.driveName}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Télécharger</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => openAssignModal(doc)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
+                    >
+                      <UserCheck className="h-3.5 w-3.5" />
+                      <span>Affecter</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop table (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-6">Fichier Google Drive</th>
+                    <th className="py-3 px-4">Entreprise affectée</th>
+                    <th className="py-3 px-4">Catégorie juridique</th>
+                    <th className="py-3 px-4">Correspondance</th>
+                    <th className="py-3 px-6 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {overview.items.map((doc) => (
+                    <tr key={doc.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-6">
+                        <p className="font-medium text-slate-900">{doc.title}</p>
+                        <p className="text-[11px] font-mono text-slate-500 truncate max-w-xs">
+                          {doc.driveSubfolderName
+                            ? `${doc.driveSubfolderName} / ${doc.driveName}`
+                            : doc.driveName}
+                        </p>
+                        <p className="text-[11px] font-mono tabular-nums text-slate-400">
+                          {doc.fileSize !== null
+                            ? formatFileSize(doc.fileSize)
+                            : 'Google Doc'}
+                        </p>
+                      </td>
+                      <td className="py-3 px-4">
+                        {doc.companyName ? (
+                          <div>
+                            <p className="font-medium text-slate-900">
+                              {doc.companyName}
+                            </p>
+                            <p className="text-[11px] font-mono text-slate-500">
+                              IF {doc.companyIf}
+                            </p>
+                          </div>
+                        ) : (
+                          <div>
+                            <span className="text-amber-800 font-medium">
+                              Non affecté
+                            </span>
+                            {doc.candidateCompanyIds.length > 0 && (
+                              <p className="text-[11px] text-slate-500 mt-0.5">
+                                Candidats :{' '}
+                                {doc.candidateCompanyIds
+                                  .map((id) => companyById.get(id)?.companyName || `#${id}`)
+                                  .join(', ')}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-slate-700">
+                        {doc.legalCategory}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`font-medium ${
+                            doc.matchStatus === 'AMBIGUOUS'
+                              ? 'text-amber-700'
+                              : doc.matchStatus === 'UNMATCHED'
+                                ? 'text-red-700'
+                                : 'text-emerald-700'
+                          }`}
+                        >
+                          {doc.matchStatus === 'AMBIGUOUS'
+                            ? 'Ambigu — à confirmer'
+                            : doc.matchStatus === 'UNMATCHED'
+                              ? 'Non identifié'
+                              : doc.matchStatus === 'MANUAL'
+                                ? 'Validé manuellement'
+                                : 'Identifié'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-6 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDoc(doc)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Aperçu</span>
+                          </button>
+                          <a
+                            href={`/api/admin/legal-dossier/documents/${doc.id}/download`}
+                            download={doc.driveName}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => openAssignModal(doc)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
+                          >
+                            <UserCheck className="h-3.5 w-3.5" />
+                            <span>Affecter</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 
@@ -700,24 +799,24 @@ export function GoogleDriveAdminPanel({
       {/* Assign Company & Category Modal */}
       {assignDoc && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div className="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
               <h3 className="text-sm font-semibold text-slate-900">
                 Affecter et classer le document juridique
               </h3>
               <button
                 type="button"
                 onClick={() => setAssignDoc(null)}
-                className="text-slate-400 hover:text-slate-700"
+                className="p-1 text-slate-400 hover:text-slate-700 shrink-0"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveAssign} className="p-5 space-y-4 text-xs">
+            <form onSubmit={handleSaveAssign} className="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto">
               <div className="p-3 rounded bg-slate-50 border border-slate-200">
                 <p className="font-mono text-[11px] text-slate-700 break-all">
                   {assignDoc.driveSubfolderName
@@ -788,18 +887,18 @@ export function GoogleDriveAdminPanel({
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setAssignDoc(null)}
-                  className="px-3.5 py-2 rounded-md font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+                  className="px-3.5 py-2 min-h-[40px] sm:min-h-0 rounded-md font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
                   disabled={savingAssign}
-                  className="px-4 py-2 rounded-md font-medium text-white bg-navy-900 hover:bg-navy-800 disabled:opacity-50"
+                  className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md font-medium text-white bg-navy-900 hover:bg-navy-800 disabled:opacity-50"
                 >
                   {savingAssign ? 'Enregistrement...' : 'Valider le classement'}
                 </button>

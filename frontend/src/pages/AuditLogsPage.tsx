@@ -91,7 +91,7 @@ export function AuditLogsPage() {
 
       {/* Filters */}
       <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md self-start">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md overflow-x-auto no-scrollbar max-w-full self-start">
           {(
             [
               { id: 'ALL', label: 'Tous' },
@@ -104,7 +104,7 @@ export function AuditLogsPage() {
               key={tab.id}
               type="button"
               onClick={() => setRoleFilter(tab.id)}
-              className={`px-3 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 shrink-0 rounded text-xs font-medium transition-colors whitespace-nowrap ${
                 roleFilter === tab.id
                   ? 'bg-white text-navy-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -147,40 +147,66 @@ export function AuditLogsPage() {
             Aucun événement d'audit ne correspond aux critères sélectionnés.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-5">Horodatage (Casablanca)</th>
-                  <th className="py-3 px-4">Rôle</th>
-                  <th className="py-3 px-4">Acteur</th>
-                  <th className="py-3 px-4">Événement</th>
-                  <th className="py-3 px-5 text-right">IP</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {filteredLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-5 font-mono tabular-nums text-slate-600 whitespace-nowrap">
-                      {formatDateTimeCasablanca(log.created_at)}
-                    </td>
-                    <td className="py-3 px-4 font-medium text-slate-700 whitespace-nowrap">
+          <>
+            <div className="md:hidden divide-y divide-slate-100 text-xs">
+              {filteredLogs.map((log) => (
+                <div key={log.id} className="p-4 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800">
                       {log.actor_role}
-                    </td>
-                    <td className="py-3 px-4 text-slate-800">
-                      {log.actor_label}
-                    </td>
-                    <td className="py-3 px-4 text-slate-900">
-                      {formatAuditAction(log.action)}
-                    </td>
-                    <td className="py-3 px-5 font-mono tabular-nums text-slate-500 text-right whitespace-nowrap">
+                    </span>
+                    <span className="font-mono tabular-nums text-[11px] text-slate-500">
+                      {formatDateTimeCasablanca(log.created_at)}
+                    </span>
+                  </div>
+                  <p className="font-semibold text-slate-900">
+                    {formatAuditAction(log.action)}
+                  </p>
+                  <div className="flex items-center justify-between gap-2 text-slate-600">
+                    <span className="truncate">{log.actor_label}</span>
+                    <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
                       {log.ip_address || '—'}
-                    </td>
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-5">Horodatage (Casablanca)</th>
+                    <th className="py-3 px-4">Rôle</th>
+                    <th className="py-3 px-4">Acteur</th>
+                    <th className="py-3 px-4">Événement</th>
+                    <th className="py-3 px-5 text-right">IP</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {filteredLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-5 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                        {formatDateTimeCasablanca(log.created_at)}
+                      </td>
+                      <td className="py-3 px-4 font-medium text-slate-700 whitespace-nowrap">
+                        {log.actor_role}
+                      </td>
+                      <td className="py-3 px-4 text-slate-800">
+                        {log.actor_label}
+                      </td>
+                      <td className="py-3 px-4 text-slate-900">
+                        {formatAuditAction(log.action)}
+                      </td>
+                      <td className="py-3 px-5 font-mono tabular-nums text-slate-500 text-right whitespace-nowrap">
+                        {log.ip_address || '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

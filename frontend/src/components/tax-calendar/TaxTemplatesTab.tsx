@@ -231,7 +231,7 @@ export function TaxTemplatesTab({
         <button
           type="button"
           onClick={openCreate}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap self-start sm:self-auto"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[42px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap self-start sm:self-auto"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           <span>Nouveau modèle</span>
@@ -254,109 +254,187 @@ export function TaxTemplatesTab({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-5">Modèle</th>
-                  <th className="py-3 px-4">Catégorie</th>
-                  <th className="py-3 px-4">Fréquence & Jour</th>
-                  <th className="py-3 px-4">Période</th>
-                  <th className="py-3 px-4">Portée</th>
-                  <th className="py-3 px-4 text-right">Générées</th>
-                  <th className="py-3 px-5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {templates.map((tpl) => (
-                  <tr key={tpl.id} className="hover:bg-slate-50/70">
-                    <td className="py-3.5 px-5">
-                      <p className="font-semibold text-slate-900">
+          <>
+            {/* Mobile cards (< md) */}
+            <div className="md:hidden divide-y divide-slate-200">
+              {templates.map((tpl) => (
+                <div key={tpl.id} className="p-4 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 break-words">
                         {tpl.title}
                       </p>
                       <p className="text-slate-500 mt-0.5">
-                        {tpl.isActive ? 'Actif' : 'Inactif'}
+                        {tpl.taxCategory} · {tpl.isActive ? 'Actif' : 'Inactif'}
                         {tpl.responsiblePerson
                           ? ` · ${tpl.responsiblePerson}`
                           : ''}
                       </p>
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
-                      {tpl.taxCategory}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
-                      {FREQUENCY_LABELS[tpl.frequency]} · jour{' '}
-                      <span className="font-mono tabular-nums">
-                        {tpl.dueDay}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                    </div>
+                    <span className="font-mono tabular-nums font-semibold text-navy-900 shrink-0">
+                      {tpl.generatedCount} gén.
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                    <span>
+                      {FREQUENCY_LABELS[tpl.frequency]} · jour {tpl.dueDay}
+                    </span>
+                    <span className="font-mono tabular-nums">
                       {formatDateCasablanca(tpl.startDate)}
                       {tpl.endDate
                         ? ` → ${formatDateCasablanca(tpl.endDate)}`
                         : ' (+12 mois)'}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-700">
+                    </span>
+                    <span>
                       {tpl.scopeType === 'GLOBAL'
                         ? 'Globale'
                         : tpl.scopeType === 'SINGLE_COMPANY'
                         ? tpl.companyName || 'Entreprise'
                         : `${tpl.targetCompanyIds.length} entreprises`}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-navy-900">
-                      {tpl.generatedCount}
-                    </td>
-                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleGenerate(tpl)}
-                          disabled={generatingId === tpl.id}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
-                        >
-                          <Play className="h-3 w-3" aria-hidden="true" />
-                          <span>
-                            {generatingId === tpl.id
-                              ? 'Génération...'
-                              : 'Générer'}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEdit(tpl)}
-                          aria-label="Modifier modèle"
-                          className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeletingTpl(tpl)}
-                          aria-label="Supprimer modèle"
-                          className="p-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleGenerate(tpl)}
+                      disabled={generatingId === tpl.id}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
+                    >
+                      <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {generatingId === tpl.id ? 'Génération...' : 'Générer'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEdit(tpl)}
+                      aria-label="Modifier modèle"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Modifier</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeletingTpl(tpl)}
+                      aria-label="Supprimer modèle"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded border border-red-200 text-red-700 hover:bg-red-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Supprimer</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop table (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-5">Modèle</th>
+                    <th className="py-3 px-4">Catégorie</th>
+                    <th className="py-3 px-4">Fréquence & Jour</th>
+                    <th className="py-3 px-4">Période</th>
+                    <th className="py-3 px-4">Portée</th>
+                    <th className="py-3 px-4 text-right">Générées</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {templates.map((tpl) => (
+                    <tr key={tpl.id} className="hover:bg-slate-50/70">
+                      <td className="py-3.5 px-5">
+                        <p className="font-semibold text-slate-900">
+                          {tpl.title}
+                        </p>
+                        <p className="text-slate-500 mt-0.5">
+                          {tpl.isActive ? 'Actif' : 'Inactif'}
+                          {tpl.responsiblePerson
+                            ? ` · ${tpl.responsiblePerson}`
+                            : ''}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
+                        {tpl.taxCategory}
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
+                        {FREQUENCY_LABELS[tpl.frequency]} · jour{' '}
+                        <span className="font-mono tabular-nums">
+                          {tpl.dueDay}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                        {formatDateCasablanca(tpl.startDate)}
+                        {tpl.endDate
+                          ? ` → ${formatDateCasablanca(tpl.endDate)}`
+                          : ' (+12 mois)'}
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-700">
+                        {tpl.scopeType === 'GLOBAL'
+                          ? 'Globale'
+                          : tpl.scopeType === 'SINGLE_COMPANY'
+                          ? tpl.companyName || 'Entreprise'
+                          : `${tpl.targetCompanyIds.length} entreprises`}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-navy-900">
+                        {tpl.generatedCount}
+                      </td>
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleGenerate(tpl)}
+                            disabled={generatingId === tpl.id}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
+                          >
+                            <Play className="h-3 w-3" aria-hidden="true" />
+                            <span>
+                              {generatingId === tpl.id
+                                ? 'Génération...'
+                                : 'Générer'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEdit(tpl)}
+                            aria-label="Modifier modèle"
+                            className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingTpl(tpl)}
+                            aria-label="Supprimer modèle"
+                            className="p-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 
       {formOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
           aria-labelledby="tpl-modal-title"
         >
           <form
             onSubmit={handleSave}
-            className="w-full max-w-xl bg-white border border-slate-200 rounded-lg p-6 space-y-4 my-8"
+            className="w-full max-w-xl max-h-[92dvh] overflow-y-auto bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3
@@ -603,18 +681,18 @@ export function TaxTemplatesTab({
               </div>
             </div>
 
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-md"
+                className="px-4 py-2 min-h-[40px] sm:min-h-0 text-xs font-medium text-slate-700 border border-slate-200 rounded-md"
               >
                 Annuler
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 text-xs font-medium text-white bg-navy-900 rounded-md hover:bg-navy-800 disabled:opacity-60"
+                className="px-4 py-2 min-h-[40px] sm:min-h-0 text-xs font-medium text-white bg-navy-900 rounded-md hover:bg-navy-800 disabled:opacity-60"
               >
                 {saving ? 'Enregistrement...' : 'Enregistrer'}
               </button>

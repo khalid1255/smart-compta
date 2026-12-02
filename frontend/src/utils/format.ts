@@ -40,6 +40,15 @@ export function formatDateCasablanca(dateString: string | null | undefined): str
   }).format(date);
 }
 
+export function getCasablancaTodayIso(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: CASABLANCA_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
 const AUDIT_ACTION_LABELS: Record<string, string> = {
   ADMIN_BOOTSTRAP: 'Initialisation du compte administrateur',
   ADMIN_LOGIN_SUCCESS: 'Connexion administrateur réussie',

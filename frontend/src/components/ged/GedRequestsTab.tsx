@@ -309,7 +309,7 @@ export function GedRequestsTab({
         <button
           type="button"
           onClick={openCreateModal}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap self-start sm:self-auto"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 whitespace-nowrap w-full sm:w-auto"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           <span>Demander un document</span>
@@ -373,110 +373,189 @@ export function GedRequestsTab({
             Aucune demande de document pour les critères sélectionnés.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-5">Pièce demandée</th>
-                  <th className="py-3 px-4">Entreprise</th>
-                  <th className="py-3 px-4">Catégorie & Période</th>
-                  <th className="py-3 px-4">Date limite</th>
-                  <th className="py-3 px-4">Statut</th>
-                  <th className="py-3 px-5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {items.map((req) => (
-                  <tr key={req.id} className="hover:bg-slate-50/70">
-                    <td className="py-3.5 px-5">
-                      <p className="font-semibold text-slate-900">{req.title}</p>
-                      {req.adminComment && (
-                        <p className="text-slate-600 mt-0.5 line-clamp-1">
-                          Consigne : {req.adminComment}
-                        </p>
-                      )}
-                      {req.internalNotes && (
-                        <p className="text-amber-700 mt-0.5 line-clamp-1">
-                          Note interne : {req.internalNotes}
-                        </p>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <p className="font-medium text-slate-800">
-                        {req.companyName}
+          <>
+            <div className="md:hidden divide-y divide-slate-100 text-xs">
+              {items.map((req) => (
+                <div key={req.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 break-words">
+                        {req.title}
                       </p>
-                      <p className="text-slate-500 font-mono tabular-nums">
-                        IF {req.companyIf}
+                      <p className="text-slate-600 mt-0.5">
+                        {req.companyName}{' '}
+                        <span className="font-mono tabular-nums text-slate-500">
+                          · IF {req.companyIf}
+                        </span>
                       </p>
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-700">
-                      <p>{req.category}</p>
-                      {req.periodLabel && (
-                        <p className="text-slate-500 mt-0.5">
-                          {req.periodLabel}
-                        </p>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700 whitespace-nowrap">
-                      {formatDateCasablanca(req.dueDate)}
-                    </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    </div>
+                    <div className="shrink-0 text-right">
                       <StatusText status={req.status} />
                       {req.submissionCount > 0 && (
-                        <p className="text-slate-400 font-mono tabular-nums mt-0.5">
+                        <p className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
                           {req.submissionCount} dépôt(s)
                         </p>
                       )}
-                    </td>
-                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openManualDraftFromRequest(req)}
-                          title="Préparer une relance Email / WhatsApp"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
-                        >
-                          <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Relance</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(req)}
-                          aria-label="Modifier la demande"
-                          className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        {req.status !== 'Annulé' && req.status !== 'Accepté' && (
+                    </div>
+                  </div>
+                  <div className="text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span>
+                      {req.category}
+                      {req.periodLabel ? ` · ${req.periodLabel}` : ''}
+                    </span>
+                    <span className="font-mono tabular-nums">
+                      Limite : {formatDateCasablanca(req.dueDate)}
+                    </span>
+                  </div>
+                  {req.adminComment && (
+                    <p className="text-slate-600 break-words">
+                      Consigne : {req.adminComment}
+                    </p>
+                  )}
+                  {req.internalNotes && (
+                    <p className="text-amber-700 break-words">
+                      Note interne : {req.internalNotes}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openManualDraftFromRequest(req)}
+                      title="Préparer une relance Email / WhatsApp"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    >
+                      <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Relance</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(req)}
+                      aria-label="Modifier la demande"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Modifier</span>
+                    </button>
+                    {req.status !== 'Annulé' && req.status !== 'Accepté' && (
+                      <button
+                        type="button"
+                        onClick={() => setCancellingReq(req)}
+                        aria-label="Annuler la demande"
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded border border-red-200 text-red-700 hover:bg-red-50"
+                      >
+                        <Ban className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-5">Pièce demandée</th>
+                    <th className="py-3 px-4">Entreprise</th>
+                    <th className="py-3 px-4">Catégorie & Période</th>
+                    <th className="py-3 px-4">Date limite</th>
+                    <th className="py-3 px-4">Statut</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {items.map((req) => (
+                    <tr key={req.id} className="hover:bg-slate-50/70">
+                      <td className="py-3.5 px-5">
+                        <p className="font-semibold text-slate-900">{req.title}</p>
+                        {req.adminComment && (
+                          <p className="text-slate-600 mt-0.5 line-clamp-1">
+                            Consigne : {req.adminComment}
+                          </p>
+                        )}
+                        {req.internalNotes && (
+                          <p className="text-amber-700 mt-0.5 line-clamp-1">
+                            Note interne : {req.internalNotes}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <p className="font-medium text-slate-800">
+                          {req.companyName}
+                        </p>
+                        <p className="text-slate-500 font-mono tabular-nums">
+                          IF {req.companyIf}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-700">
+                        <p>{req.category}</p>
+                        {req.periodLabel && (
+                          <p className="text-slate-500 mt-0.5">
+                            {req.periodLabel}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                        {formatDateCasablanca(req.dueDate)}
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <StatusText status={req.status} />
+                        {req.submissionCount > 0 && (
+                          <p className="text-slate-400 font-mono tabular-nums mt-0.5">
+                            {req.submissionCount} dépôt(s)
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setCancellingReq(req)}
-                            aria-label="Annuler la demande"
-                            className="p-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
+                            onClick={() => openManualDraftFromRequest(req)}
+                            title="Préparer une relance Email / WhatsApp"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
                           >
-                            <Ban className="h-3.5 w-3.5" />
+                            <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Relance</span>
                           </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(req)}
+                            aria-label="Modifier la demande"
+                            className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          {req.status !== 'Annulé' && req.status !== 'Accepté' && (
+                            <button
+                              type="button"
+                              onClick={() => setCancellingReq(req)}
+                              aria-label="Annuler la demande"
+                              className="p-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 
       {/* Create/Edit Request Modal */}
       {showForm && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
           <form
             onSubmit={handleSave}
-            className="w-full max-w-xl bg-white border border-slate-200 rounded-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-xl bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900">
@@ -609,18 +688,18 @@ export function GedRequestsTab({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setShowForm(false)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
+                className="px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
               >
                 Annuler
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 text-xs font-medium text-white bg-navy-900 rounded-md hover:bg-navy-800 disabled:opacity-60"
+                className="px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium text-white bg-navy-900 rounded-md hover:bg-navy-800 disabled:opacity-60"
               >
                 {saving
                   ? 'Enregistrement...'
@@ -636,19 +715,19 @@ export function GedRequestsTab({
       {/* Prepared Manual Reminder Modal */}
       {reminderModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-xl bg-white border border-slate-200 rounded-lg p-6 space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="w-full max-w-xl bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2">
               <h3 className="text-sm font-semibold text-slate-900">
                 {reminderModal.title}
               </h3>
               <button
                 type="button"
                 onClick={() => setReminderModal(null)}
-                className="p-1 text-slate-500 hover:text-slate-900"
+                className="p-1.5 text-slate-500 hover:text-slate-900 shrink-0"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -662,8 +741,8 @@ export function GedRequestsTab({
 
             <div className="space-y-3 text-xs">
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-medium text-slate-700">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <span className="font-medium text-slate-700 break-words">
                     Modèle Email ({reminderModal.payload.emailSubject})
                   </span>
                   <button
@@ -674,7 +753,7 @@ export function GedRequestsTab({
                         'email'
                       )
                     }
-                    className="inline-flex items-center gap-1 text-navy-900 hover:underline font-medium"
+                    className="inline-flex items-center gap-1 text-navy-900 hover:underline font-medium shrink-0"
                   >
                     {copiedKind === 'email' ? (
                       <Check className="h-3.5 w-3.5" />
@@ -686,13 +765,13 @@ export function GedRequestsTab({
                     </span>
                   </button>
                 </div>
-                <pre className="p-3 bg-slate-50 border border-slate-200 rounded-md whitespace-pre-wrap font-sans text-slate-700">
+                <pre className="p-3 bg-slate-50 border border-slate-200 rounded-md whitespace-pre-wrap break-words overflow-x-auto font-sans text-slate-700">
                   {reminderModal.payload.emailBody}
                 </pre>
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                   <span className="font-medium text-slate-700">
                     Message WhatsApp préparé
                   </span>
@@ -701,7 +780,7 @@ export function GedRequestsTab({
                     onClick={() =>
                       copyText(reminderModal.payload.whatsappText, 'whatsapp')
                     }
-                    className="inline-flex items-center gap-1 text-navy-900 hover:underline font-medium"
+                    className="inline-flex items-center gap-1 text-navy-900 hover:underline font-medium shrink-0"
                   >
                     {copiedKind === 'whatsapp' ? (
                       <Check className="h-3.5 w-3.5" />
@@ -713,7 +792,7 @@ export function GedRequestsTab({
                     </span>
                   </button>
                 </div>
-                <p className="p-3 bg-slate-50 border border-slate-200 rounded-md text-slate-700">
+                <p className="p-3 bg-slate-50 border border-slate-200 rounded-md text-slate-700 break-words">
                   {reminderModal.payload.whatsappText}
                 </p>
               </div>
@@ -723,7 +802,7 @@ export function GedRequestsTab({
               <button
                 type="button"
                 onClick={() => setReminderModal(null)}
-                className="px-4 py-2 text-xs font-medium text-white bg-navy-900 rounded-md hover:bg-navy-800"
+                className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium text-white bg-navy-900 rounded-md hover:bg-navy-800"
               >
                 Fermer
               </button>

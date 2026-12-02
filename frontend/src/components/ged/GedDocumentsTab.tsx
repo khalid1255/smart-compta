@@ -906,11 +906,11 @@ export function GedDocumentsTab({
             structuré par entreprise, exercice, mois et catégorie
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setShowCategoriesModal(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
           >
             <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Catégories ({topCategories.length})</span>
@@ -918,7 +918,7 @@ export function GedDocumentsTab({
           <button
             type="button"
             onClick={() => setShowUploadForm((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
           >
             <Upload className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
@@ -932,9 +932,9 @@ export function GedDocumentsTab({
       {showUploadForm && (
         <form
           onSubmit={handleUploadSubmit}
-          className="bg-white border border-slate-200 rounded-lg p-6 space-y-4"
+          className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-sm font-semibold text-slate-900">
               Déposer et classer un nouveau document
             </h4>
@@ -1087,7 +1087,7 @@ export function GedDocumentsTab({
                 required
                 accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx"
                 onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
-                className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border file:border-slate-300 file:bg-slate-50"
+                className="w-full max-w-full overflow-hidden text-xs text-slate-600 file:mr-3 file:py-2 sm:file:py-1.5 file:px-3 file:rounded file:border file:border-slate-300 file:bg-slate-50"
               />
             </div>
 
@@ -1167,18 +1167,18 @@ export function GedDocumentsTab({
             </div>
           </div>
 
-          <div className="flex justify-end gap-3 pt-2 border-t border-slate-100">
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-2 border-t border-slate-100">
             <button
               type="button"
               onClick={() => setShowUploadForm(false)}
-              className="px-4 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+              className="px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
             >
               Annuler
             </button>
             <button
               type="submit"
               disabled={uploading}
-              className="px-5 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 disabled:opacity-60"
+              className="px-5 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 disabled:opacity-60"
             >
               {uploading ? 'Enregistrement...' : 'Enregistrer et classer'}
             </button>
@@ -1240,7 +1240,7 @@ export function GedDocumentsTab({
           </select>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
           <select
             value={yearFilter}
             onChange={(e) => {
@@ -1334,7 +1334,7 @@ export function GedDocumentsTab({
             className="px-2.5 py-2 text-xs border border-slate-200 rounded-md"
           />
 
-          <div className="flex items-center gap-1.5">
+          <div className="sm:col-span-2 lg:col-span-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
             <input
               type="date"
               value={dateFrom}
@@ -1386,7 +1386,7 @@ export function GedDocumentsTab({
             <p className="text-xs text-slate-500">Chargement des dossiers...</p>
           ) : (
             <>
-              <div className="space-y-1 max-h-96 overflow-y-auto pr-1">
+              <div className="space-y-1 max-h-[260px] lg:max-h-96 overflow-y-auto pr-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -1468,7 +1468,159 @@ export function GedDocumentsTab({
             </div>
           ) : (
             <>
-              <div className="overflow-x-auto">
+              <div className="md:hidden divide-y divide-slate-100 text-xs">
+                {docsData.items.map((doc) => (
+                  <div key={doc.id} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openDetailModal(doc)}
+                            className="font-semibold text-slate-900 hover:text-navy-900 hover:underline text-left break-words"
+                          >
+                            {doc.title}
+                          </button>
+                          {doc.isArchived && (
+                            <span className="text-[11px] font-medium text-slate-500">
+                              (Archivé)
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-slate-500 mt-0.5 font-mono tabular-nums break-all">
+                          {doc.originalFilename} · {formatFileSize(doc.fileSize)}
+                        </p>
+                      </div>
+                      <div className="shrink-0">
+                        <StatusText status={doc.documentStatus} />
+                      </div>
+                    </div>
+
+                    <div className="text-slate-600 space-y-0.5">
+                      <p>
+                        <span className="font-medium text-slate-800">
+                          {doc.companyName}
+                        </span>{' '}
+                        ·{' '}
+                        <span className="text-slate-500">
+                          {doc.sourceOrigin === 'CLIENT'
+                            ? 'Transmis par client'
+                            : 'Cabinet'}
+                        </span>
+                      </p>
+                      <p>
+                        {doc.category} ·{' '}
+                        <span className="font-mono tabular-nums">
+                          {doc.accountingPeriod ||
+                            (doc.year
+                              ? `${doc.month ? `${String(doc.month).padStart(2, '0')}/` : ''}${doc.year}`
+                              : '—')}
+                        </span>
+                      </p>
+                      {doc.folderPath && (
+                        <p className="text-slate-400 break-words">
+                          {doc.folderPath}
+                        </p>
+                      )}
+                      {doc.tags.length > 0 && (
+                        <p className="text-gold-600 flex items-center gap-1 flex-wrap">
+                          <Tag className="h-3 w-3 shrink-0" />
+                          <span>{doc.tags.join(', ')}</span>
+                        </p>
+                      )}
+                      <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+                        {formatDateTimeCasablanca(doc.createdAt)}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDoc(doc)}
+                        title="Aperçu"
+                        aria-label={`Aperçu ${doc.title}`}
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                      </button>
+                      <a
+                        href={`/api/admin/documents/${doc.id}/download`}
+                        download={doc.originalFilename}
+                        title="Télécharger"
+                        aria-label={`Télécharger ${doc.title}`}
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => openDetailModal(doc)}
+                        title="Historique, commentaires & notes internes"
+                        aria-label="Historique et notes"
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      >
+                        <History className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openMoveModal(doc)}
+                        title="Déplacer / Classer"
+                        aria-label="Déplacer"
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      >
+                        <FolderInput className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenamingDoc(doc);
+                          setRenameDocTitle(doc.title);
+                        }}
+                        title="Renommer"
+                        aria-label="Renommer"
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                      >
+                        <span className="text-[10px] font-semibold px-0.5">
+                          Aa
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(doc)}
+                        title="Modifier métadonnées"
+                        aria-label="Modifier métadonnées"
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleArchive(doc)}
+                        title={doc.isArchived ? 'Restaurer' : 'Archiver'}
+                        aria-label={doc.isArchived ? 'Restaurer' : 'Archiver'}
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                      >
+                        {doc.isArchived ? (
+                          <ArchiveRestore className="h-3.5 w-3.5" />
+                        ) : (
+                          <Archive className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingDoc(doc)}
+                        title="Supprimer définitivement"
+                        aria-label="Supprimer définitivement"
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded border border-red-200 text-red-700 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
@@ -1622,7 +1774,7 @@ export function GedDocumentsTab({
                 </table>
               </div>
 
-              <div className="px-5 py-3.5 border-t border-slate-200 flex items-center justify-between gap-4 text-xs text-slate-600">
+              <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-slate-600">
                 <span className="tabular-nums">
                   Page {docsData.page} sur {docsData.totalPages} ·{' '}
                   {docsData.total} document{docsData.total > 1 ? 's' : ''}
@@ -1632,7 +1784,7 @@ export function GedDocumentsTab({
                     type="button"
                     disabled={docsData.page <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                     <span>Précédent</span>
@@ -1643,7 +1795,7 @@ export function GedDocumentsTab({
                     onClick={() =>
                       setPage((p) => Math.min(docsData.totalPages, p + 1))
                     }
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
                   >
                     <span>Suivant</span>
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -1658,13 +1810,13 @@ export function GedDocumentsTab({
       {/* Edit Metadata Modal */}
       {editingDoc && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
           <form
             onSubmit={handleSaveEdit}
-            className="w-full max-w-xl bg-white border border-slate-200 rounded-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-xl bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900">
@@ -1787,18 +1939,18 @@ export function GedDocumentsTab({
                 />
               </div>
             </div>
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setEditingDoc(null)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md"
+                className="px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md"
               >
                 Annuler
               </button>
               <button
                 type="submit"
                 disabled={savingEdit}
-                className="px-4 py-2 text-xs font-medium text-white bg-navy-900 rounded-md"
+                className="px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium text-white bg-navy-900 rounded-md"
               >
                 {savingEdit ? 'Enregistrement...' : 'Enregistrer'}
               </button>
@@ -1810,13 +1962,13 @@ export function GedDocumentsTab({
       {/* Rename Document Modal */}
       {renamingDoc && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
           <form
             onSubmit={handleRenameDocSubmit}
-            className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-6 space-y-4 text-xs"
+            className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4 text-xs max-h-[92dvh] overflow-y-auto"
           >
             <h3 className="text-sm font-semibold text-slate-900">
               Renommer le document
@@ -1828,17 +1980,17 @@ export function GedDocumentsTab({
               onChange={(e) => setRenameDocTitle(e.target.value)}
               className="w-full px-3 py-2 border border-slate-300 rounded-md"
             />
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setRenamingDoc(null)}
-                className="px-4 py-2 border border-slate-200 rounded-md text-slate-700"
+                className="px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 border border-slate-200 rounded-md text-slate-700"
               >
                 Annuler
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 bg-navy-900 text-white rounded-md font-medium"
+                className="px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 bg-navy-900 text-white rounded-md font-medium"
               >
                 Renommer
               </button>
@@ -1850,13 +2002,13 @@ export function GedDocumentsTab({
       {/* Move / Reclassify Modal */}
       {movingDoc && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
           <form
             onSubmit={handleMoveSubmit}
-            className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-6 space-y-4 text-xs"
+            className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4 text-xs max-h-[92dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900">
@@ -1904,17 +2056,17 @@ export function GedDocumentsTab({
                 ))}
               </select>
             </div>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setMovingDoc(null)}
-                className="px-4 py-2 border border-slate-200 rounded-md text-slate-700"
+                className="px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 border border-slate-200 rounded-md text-slate-700"
               >
                 Annuler
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 bg-navy-900 text-white rounded-md font-medium"
+                className="px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 bg-navy-900 text-white rounded-md font-medium"
               >
                 Déplacer
               </button>
@@ -1926,11 +2078,11 @@ export function GedDocumentsTab({
       {/* Detail, Comments & Activity History Modal */}
       {detailDoc && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-2xl bg-white border border-slate-200 rounded-lg p-6 space-y-5 max-h-[90vh] overflow-y-auto text-xs">
+          <div className="w-full max-w-2xl bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-5 max-h-[92dvh] overflow-y-auto text-xs">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">
@@ -1950,7 +2102,7 @@ export function GedDocumentsTab({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3.5 bg-slate-50 border border-slate-200 rounded-md">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 bg-slate-50 border border-slate-200 rounded-md">
               <div>
                 <span className="text-slate-500">Chemin dossier</span>
                 <p className="font-medium text-slate-800 mt-0.5">
@@ -2000,7 +2152,7 @@ export function GedDocumentsTab({
                 <button
                   type="submit"
                   disabled={savingNotes}
-                  className="px-4 py-2 rounded-md bg-navy-900 text-white font-medium disabled:opacity-60"
+                  className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 rounded-md bg-navy-900 text-white font-medium disabled:opacity-60"
                 >
                   {savingNotes
                     ? 'Enregistrement...'
@@ -2020,10 +2172,10 @@ export function GedDocumentsTab({
                   {detailHistory.map((h) => (
                     <div
                       key={h.id}
-                      className="flex items-start justify-between gap-3 p-2.5 bg-slate-50 rounded border border-slate-100"
+                      className="flex flex-wrap items-start justify-between gap-2 p-2.5 bg-slate-50 rounded border border-slate-100"
                     >
-                      <div>
-                        <p className="text-slate-800 font-medium">{h.summary}</p>
+                      <div className="min-w-0">
+                        <p className="text-slate-800 font-medium break-words">{h.summary}</p>
                         <p className="text-slate-500 mt-0.5">
                           {h.actorRole} · {h.actorLabel}
                         </p>
@@ -2043,11 +2195,11 @@ export function GedDocumentsTab({
       {/* Categories & Subcategories Manager Modal */}
       {showCategoriesModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-lg p-6 space-y-4 max-h-[85vh] overflow-y-auto text-xs">
+          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto text-xs">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900">
                 Catégories & sous-catégories documentaires
@@ -2166,13 +2318,13 @@ export function GedDocumentsTab({
       {/* Rename Folder Modal */}
       {renamingFolder && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60"
           role="dialog"
           aria-modal="true"
         >
           <form
             onSubmit={handleRenameFolderSubmit}
-            className="w-full max-w-sm bg-white border border-slate-200 rounded-lg p-5 space-y-3 text-xs"
+            className="w-full max-w-sm bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3 text-xs max-h-[92dvh] overflow-y-auto"
           >
             <h3 className="text-sm font-semibold text-slate-900">
               Renommer le dossier
@@ -2184,17 +2336,17 @@ export function GedDocumentsTab({
               onChange={(e) => setRenameFolderValue(e.target.value)}
               className="w-full px-3 py-2 border border-slate-300 rounded-md"
             />
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setRenamingFolder(null)}
-                className="px-3 py-1.5 border border-slate-200 rounded-md"
+                className="px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 border border-slate-200 rounded-md"
               >
                 Annuler
               </button>
               <button
                 type="submit"
-                className="px-3 py-1.5 bg-navy-900 text-white rounded-md font-medium"
+                className="px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 bg-navy-900 text-white rounded-md font-medium"
               >
                 Enregistrer
               </button>

@@ -205,7 +205,7 @@ export function Layout({
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <nav className="flex-1 px-4 py-6 space-y-1">
+            <nav className="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
               {navItems.map((item) => {
                 const isActive = item.id === activePage;
                 return (
@@ -216,7 +216,7 @@ export function Layout({
                       onNavigate(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap text-left ${
+                    className={`w-full min-h-[44px] flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap text-left ${
                       isActive
                         ? 'bg-navy-800 text-white border border-gold-500/40'
                         : 'text-slate-300 hover:bg-navy-800/60 hover:text-white border border-transparent'
@@ -243,7 +243,7 @@ export function Layout({
                 type="button"
                 onClick={handleLogout}
                 disabled={loggingOut}
-                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium text-slate-200 bg-navy-800 hover:bg-navy-700 border border-navy-700 transition-colors whitespace-nowrap"
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium text-slate-200 bg-navy-800 hover:bg-navy-700 border border-navy-700 transition-colors whitespace-nowrap"
               >
                 <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Déconnexion</span>
@@ -256,19 +256,19 @@ export function Layout({
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
         {/* Top Bar: 3-zone contract */}
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-8 sticky top-0 z-30">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="h-14 sm:h-16 bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-6 lg:gap-8 sticky top-0 z-30">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Ouvrir la navigation"
-              className="lg:hidden p-2 -ml-2 rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+              className="lg:hidden min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-100 shrink-0"
             >
               <Menu className="h-5 w-5" />
             </button>
             <div className="min-w-0">
-              <p className="text-xs text-slate-500 truncate">{breadcrumb}</p>
-              <h1 className="text-base font-semibold text-slate-900 truncate">
+              <p className="hidden sm:block text-xs text-slate-500 truncate">{breadcrumb}</p>
+              <h1 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
                 {pageTitle}
               </h1>
             </div>
@@ -280,16 +280,16 @@ export function Layout({
             <span>Africa/Casablanca</span>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             {onOpenNotifications && (
               <button
                 type="button"
                 onClick={onOpenNotifications}
                 aria-label={`Notifications (${unreadNotificationsCount} non lues)`}
-                className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                className="relative inline-flex items-center justify-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors whitespace-nowrap"
               >
                 <Bell
-                  className={`h-3.5 w-3.5 ${
+                  className={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${
                     unreadNotificationsCount > 0
                       ? 'text-gold-600'
                       : 'text-slate-500'
@@ -308,14 +308,18 @@ export function Layout({
               type="button"
               onClick={handleLogout}
               disabled={loggingOut}
-              className="px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+              aria-label="Déconnexion"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-2.5 sm:px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
             >
-              {loggingOut ? 'Déconnexion...' : 'Déconnexion'}
+              <LogOut className="h-4 w-4 sm:hidden" aria-hidden="true" />
+              <span className="hidden sm:inline">
+                {loggingOut ? 'Déconnexion...' : 'Déconnexion'}
+              </span>
             </button>
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto min-w-0">
           {children}
         </main>
       </div>

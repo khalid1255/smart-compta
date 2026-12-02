@@ -115,12 +115,12 @@ export function NotificationsTab({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <select
             value={severityFilter}
             onChange={(e) => setSeverityFilter(e.target.value)}
             aria-label="Filtrer par niveau d'urgence"
-            className="px-3 py-2 text-xs border border-slate-200 rounded-md bg-white text-slate-700"
+            className="w-full sm:w-auto px-3 py-2 text-xs border border-slate-200 rounded-md bg-white text-slate-700"
           >
             <option value="ALL">Tous niveaux</option>
             <option value="URGENT">Urgent</option>
@@ -141,7 +141,7 @@ export function NotificationsTab({
             <button
               type="button"
               onClick={handleMarkAllRead}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800"
             >
               <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Tout marquer lu</span>
@@ -190,12 +190,12 @@ export function NotificationsTab({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {n.deadlineId && (
                     <button
                       type="button"
                       onClick={() => onOpenDeadline(n.deadlineId!)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 text-navy-900 hover:bg-slate-50 font-medium"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded border border-slate-200 text-navy-900 hover:bg-slate-50 font-medium"
                     >
                       <span>Ouvrir l'échéance</span>
                       <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -205,7 +205,7 @@ export function NotificationsTab({
                     <button
                       type="button"
                       onClick={() => handleMarkRead(n.id)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-emerald-200 text-emerald-800 bg-emerald-50 hover:bg-emerald-100"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded border border-emerald-200 text-emerald-800 bg-emerald-50 hover:bg-emerald-100"
                     >
                       <Check className="h-3 w-3" aria-hidden="true" />
                       <span>Marquer lue</span>

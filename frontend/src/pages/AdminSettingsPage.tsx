@@ -711,7 +711,7 @@ export function AdminSettingsPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
             Administration système, Exports & Sauvegardes
@@ -724,7 +724,7 @@ export function AdminSettingsPage() {
           type="button"
           onClick={() => void loadAllData()}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 whitespace-nowrap shrink-0 disabled:opacity-60"
+          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 whitespace-nowrap shrink-0 w-full sm:w-auto disabled:opacity-60"
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Actualiser</span>
@@ -732,7 +732,7 @@ export function AdminSettingsPage() {
       </div>
 
       {/* Section Navigation */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar sm:flex-wrap border-b border-slate-200 pb-3">
         {navTabs.map((tab) => {
           const Icon = tab.icon;
           const active = section === tab.id;
@@ -745,7 +745,7 @@ export function AdminSettingsPage() {
                 setError(null);
                 setFeedback(null);
               }}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 active
                   ? 'bg-navy-900 text-white border border-navy-900'
                   : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
@@ -779,7 +779,7 @@ export function AdminSettingsPage() {
           {section === 'cabinet' && business && (
             <form
               onSubmit={handleSaveBusiness}
-              className="bg-white border border-slate-200 rounded-lg p-6 space-y-6 text-xs"
+              className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-6 text-xs"
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>
@@ -1118,7 +1118,7 @@ export function AdminSettingsPage() {
               {/* Security Settings Card */}
               <form
                 onSubmit={handleSaveSecurity}
-                className="bg-white border border-slate-200 rounded-lg p-6 space-y-5"
+                className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-5"
               >
                 <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
                   <div>
@@ -1159,19 +1159,19 @@ export function AdminSettingsPage() {
 
                 {security && (
                   <div className="border border-slate-200 rounded-md divide-y divide-slate-100 bg-slate-50/50">
-                    <div className="px-3.5 py-2.5 flex items-center justify-between">
+                    <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-slate-600">Cookies d'authentification</span>
                       <span className="font-mono font-medium text-slate-900">
                         {security.cookieMode} · SameSite=Lax
                       </span>
                     </div>
-                    <div className="px-3.5 py-2.5 flex items-center justify-between">
+                    <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-slate-600">Protection CSRF API</span>
                       <span className="font-medium text-emerald-700">
                         {security.csrfProtectionEnabled ? 'Active' : 'Inactive'}
                       </span>
                     </div>
-                    <div className="px-3.5 py-2.5 flex items-center justify-between">
+                    <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-slate-600">Identifiants administrateur</span>
                       <span className="font-medium text-slate-900">
                         {security.envControlled
@@ -1188,7 +1188,7 @@ export function AdminSettingsPage() {
                   <button
                     type="submit"
                     disabled={savingSecurity}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-navy-900 text-white font-medium hover:bg-navy-800 whitespace-nowrap shrink-0 disabled:opacity-60"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md bg-navy-900 text-white font-medium hover:bg-navy-800 whitespace-nowrap shrink-0 w-full sm:w-auto disabled:opacity-60"
                   >
                     <Save className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>
@@ -1204,7 +1204,7 @@ export function AdminSettingsPage() {
               {aiSettings && aiMeta && (
                 <form
                   onSubmit={handleSaveAi}
-                  className="bg-white border border-slate-200 rounded-lg p-6 space-y-5"
+                  className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-5"
                 >
                   <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
                     <div>
@@ -1222,7 +1222,7 @@ export function AdminSettingsPage() {
                   </div>
 
                   <div className="border border-slate-200 rounded-md divide-y divide-slate-100 bg-slate-50/50">
-                    <div className="px-3.5 py-2.5 flex items-center justify-between">
+                    <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-slate-600">Clé API Gemini serveur</span>
                       <span
                         className={`font-medium ${
@@ -1236,13 +1236,13 @@ export function AdminSettingsPage() {
                           : 'Non configurée'}
                       </span>
                     </div>
-                    <div className="px-3.5 py-2.5 flex items-center justify-between">
+                    <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-slate-600">Modèle actif</span>
                       <span className="font-mono font-medium text-slate-900">
                         {aiMeta.modelName}
                       </span>
                     </div>
-                    <div className="px-3.5 py-2.5 flex items-center justify-between">
+                    <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-slate-600">Requêtes totales / aujourd'hui</span>
                       <span className="font-mono tabular-nums text-slate-900">
                         {aiMeta.globalUsage.totalRequestsAllTime} /{' '}
@@ -1345,7 +1345,7 @@ export function AdminSettingsPage() {
                     <button
                       type="submit"
                       disabled={savingAi}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-navy-900 text-white font-medium hover:bg-navy-800 whitespace-nowrap shrink-0 disabled:opacity-60"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md bg-navy-900 text-white font-medium hover:bg-navy-800 whitespace-nowrap shrink-0 w-full sm:w-auto disabled:opacity-60"
                     >
                       <Save className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>
@@ -1360,7 +1360,7 @@ export function AdminSettingsPage() {
 
           {/* ================= 4. RAPPELS FISCAUX ================= */}
           {section === 'reminders' && (
-            <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5 text-xs">
+            <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-5 text-xs">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">
                   Préférences d'automatisation des rappels fiscaux
@@ -1497,7 +1497,7 @@ export function AdminSettingsPage() {
                         type="button"
                         onClick={() => void handleSaveReminderRule(rule)}
                         disabled={savingRuleKey === rule.ruleKey}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-navy-900 text-white font-medium hover:bg-navy-800 whitespace-nowrap shrink-0 disabled:opacity-60"
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] lg:min-h-0 rounded-md bg-navy-900 text-white font-medium hover:bg-navy-800 whitespace-nowrap shrink-0 w-full lg:w-auto disabled:opacity-60"
                       >
                         <Save className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
@@ -1516,7 +1516,7 @@ export function AdminSettingsPage() {
           {/* ================= 5. EXPORTS CSV ================= */}
           {section === 'exports' && (
             <div className="space-y-5 text-xs">
-              <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+              <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">
                     Exports comptables et administratifs CSV
@@ -1580,7 +1580,7 @@ export function AdminSettingsPage() {
                 {CSV_EXPORTS.map((item) => (
                   <div
                     key={item.id}
-                    className="bg-white border border-slate-200 rounded-lg p-5 flex items-start justify-between gap-4"
+                    className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4"
                   >
                     <div className="space-y-1 min-w-0">
                       <h4 className="text-sm font-semibold text-slate-900">
@@ -1599,7 +1599,7 @@ export function AdminSettingsPage() {
                       type="button"
                       onClick={() => void handleExportCsv(item)}
                       disabled={exportingId === item.id}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-navy-900 text-white font-medium hover:bg-navy-800 whitespace-nowrap shrink-0 disabled:opacity-60"
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] sm:min-h-0 rounded-md bg-navy-900 text-white font-medium hover:bg-navy-800 whitespace-nowrap shrink-0 w-full sm:w-auto disabled:opacity-60"
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>
@@ -1619,7 +1619,7 @@ export function AdminSettingsPage() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <form
                   onSubmit={handleCreateBackup}
-                  className="bg-white border border-slate-200 rounded-lg p-6 space-y-4"
+                  className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
@@ -1687,7 +1687,7 @@ export function AdminSettingsPage() {
                 </form>
 
                 {/* Upload & Restore Card */}
-                <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+                <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4 min-w-0">
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <h3 className="text-sm font-semibold text-slate-900">
@@ -1707,7 +1707,7 @@ export function AdminSettingsPage() {
                     Attention : une restauration remplace les données actives par le contenu du fichier sélectionné. Les sauvegardes existantes ne sont jamais supprimées automatiquement.
                   </div>
 
-                  <div className="space-y-3">
+                  <div className="space-y-3 min-w-0">
                     <input
                       ref={uploadInputRef}
                       type="file"
@@ -1716,14 +1716,14 @@ export function AdminSettingsPage() {
                         const file = e.target.files?.[0] || null;
                         setPendingUploadFile(file);
                       }}
-                      className="block w-full text-xs text-slate-700 file:mr-3 file:py-2 file:px-3 file:rounded-md file:border file:border-slate-200 file:text-xs file:font-medium file:bg-slate-50 file:text-slate-700 hover:file:bg-slate-100"
+                      className="block w-full max-w-full overflow-hidden text-xs text-slate-700 file:mr-3 file:py-2 file:px-3 file:rounded-md file:border file:border-slate-200 file:text-xs file:font-medium file:bg-slate-50 file:text-slate-700 hover:file:bg-slate-100"
                     />
                     <div className="flex justify-end">
                       <button
                         type="button"
                         disabled={!pendingUploadFile || restoring}
                         onClick={() => setConfirmUploadRestore(true)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-red-700 text-white font-medium hover:bg-red-800 whitespace-nowrap shrink-0 disabled:opacity-50"
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md bg-red-700 text-white font-medium hover:bg-red-800 whitespace-nowrap shrink-0 w-full sm:w-auto disabled:opacity-50"
                       >
                         <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Restaurer le fichier importé</span>
@@ -1735,7 +1735,7 @@ export function AdminSettingsPage() {
 
               {/* Backups History Table */}
               <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-                <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-semibold text-slate-900">
                       Historique des sauvegardes ({backups.length})
@@ -1751,94 +1751,157 @@ export function AdminSettingsPage() {
                     Aucune sauvegarde enregistrée pour le moment.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 font-semibold">
-                          <th className="py-3 px-4">Fichier</th>
-                          <th className="py-3 px-4">Type</th>
-                          <th className="py-3 px-4">Date</th>
-                          <th className="py-3 px-4 text-right">Taille</th>
-                          <th className="py-3 px-4">Intégrité</th>
-                          <th className="py-3 px-4 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {backups.map((b) => (
-                          <tr key={b.filename} className="hover:bg-slate-50/70">
-                            <td className="py-3 px-4">
-                              <p className="font-mono font-medium text-slate-900">
-                                {b.filename}
-                              </p>
-                              {b.notes && (
-                                <p className="text-slate-500 mt-0.5">
-                                  {b.notes}
-                                </p>
-                              )}
-                            </td>
-                            <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
-                              {formatBackupKindLabel(b.kind)}
-                            </td>
-                            <td className="py-3 px-4 text-slate-600 font-mono tabular-nums whitespace-nowrap">
-                              {formatDateTimeCasablanca(b.createdAt)}
-                            </td>
-                            <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                  <>
+                    <div className="md:hidden divide-y divide-slate-100 text-xs">
+                      {backups.map((b) => (
+                        <div key={b.filename} className="p-4 space-y-2.5">
+                          <div className="min-w-0">
+                            <p className="font-mono font-medium text-slate-900 break-all">
+                              {b.filename}
+                            </p>
+                            {b.notes && (
+                              <p className="text-slate-500 mt-0.5">{b.notes}</p>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                            <span>{formatBackupKindLabel(b.kind)}</span>
+                            <span className="font-mono tabular-nums">
                               {formatFileSize(b.sizeBytes)}
-                            </td>
-                            <td className="py-3 px-4 whitespace-nowrap">
-                              <span
-                                className={`font-medium ${
-                                  b.status === 'VALID'
-                                    ? 'text-emerald-700'
-                                    : 'text-red-700'
-                                }`}
-                              >
-                                {b.status === 'VALID'
-                                  ? 'Valide (integrity_check ok)'
-                                  : `Invalide (${b.integrityResult})`}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-mono tabular-nums text-slate-500">
+                              {formatDateTimeCasablanca(b.createdAt)}
+                            </span>
+                            <span
+                              className={`font-medium ${
+                                b.status === 'VALID'
+                                  ? 'text-emerald-700'
+                                  : 'text-red-700'
+                              }`}
+                            >
+                              {b.status === 'VALID'
+                                ? 'Valide (integrity_check ok)'
+                                : `Invalide (${b.integrityResult})`}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleDownloadBackup(b.filename)}
+                              disabled={downloadingBackup === b.filename}
+                              className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[38px] rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>
+                                {downloadingBackup === b.filename
+                                  ? 'Envoi...'
+                                  : 'Télécharger'}
                               </span>
-                            </td>
-                            <td className="py-3 px-4 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handleDownloadBackup(b.filename)
-                                  }
-                                  disabled={downloadingBackup === b.filename}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 whitespace-nowrap disabled:opacity-60"
-                                >
-                                  <Download
-                                    className="h-3.5 w-3.5"
-                                    aria-hidden="true"
-                                  />
-                                  <span>
-                                    {downloadingBackup === b.filename
-                                      ? 'Envoi...'
-                                      : 'Télécharger'}
-                                  </span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={b.status !== 'VALID' || restoring}
-                                  onClick={() =>
-                                    setRestoreTargetFilename(b.filename)
-                                  }
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 whitespace-nowrap disabled:opacity-50"
-                                >
-                                  <RotateCcw
-                                    className="h-3.5 w-3.5"
-                                    aria-hidden="true"
-                                  />
-                                  <span>Restaurer</span>
-                                </button>
-                              </div>
-                            </td>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={b.status !== 'VALID' || restoring}
+                              onClick={() => setRestoreTargetFilename(b.filename)}
+                              className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[38px] rounded border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 disabled:opacity-50"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Restaurer</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="hidden md:block overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 font-semibold">
+                            <th className="py-3 px-4">Fichier</th>
+                            <th className="py-3 px-4">Type</th>
+                            <th className="py-3 px-4">Date</th>
+                            <th className="py-3 px-4 text-right">Taille</th>
+                            <th className="py-3 px-4">Intégrité</th>
+                            <th className="py-3 px-4 text-right">Actions</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {backups.map((b) => (
+                            <tr key={b.filename} className="hover:bg-slate-50/70">
+                              <td className="py-3 px-4">
+                                <p className="font-mono font-medium text-slate-900">
+                                  {b.filename}
+                                </p>
+                                {b.notes && (
+                                  <p className="text-slate-500 mt-0.5">
+                                    {b.notes}
+                                  </p>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
+                                {formatBackupKindLabel(b.kind)}
+                              </td>
+                              <td className="py-3 px-4 text-slate-600 font-mono tabular-nums whitespace-nowrap">
+                                {formatDateTimeCasablanca(b.createdAt)}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                                {formatFileSize(b.sizeBytes)}
+                              </td>
+                              <td className="py-3 px-4 whitespace-nowrap">
+                                <span
+                                  className={`font-medium ${
+                                    b.status === 'VALID'
+                                      ? 'text-emerald-700'
+                                      : 'text-red-700'
+                                  }`}
+                                >
+                                  {b.status === 'VALID'
+                                    ? 'Valide (integrity_check ok)'
+                                    : `Invalide (${b.integrityResult})`}
+                                </span>
+                              </td>
+                              <td className="py-3 px-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleDownloadBackup(b.filename)
+                                    }
+                                    disabled={downloadingBackup === b.filename}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 whitespace-nowrap disabled:opacity-60"
+                                  >
+                                    <Download
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />
+                                    <span>
+                                      {downloadingBackup === b.filename
+                                        ? 'Envoi...'
+                                        : 'Télécharger'}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={b.status !== 'VALID' || restoring}
+                                    onClick={() =>
+                                      setRestoreTargetFilename(b.filename)
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 whitespace-nowrap disabled:opacity-50"
+                                  >
+                                    <RotateCcw
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />
+                                    <span>Restaurer</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
               </div>
             </div>

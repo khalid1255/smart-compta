@@ -4,7 +4,11 @@ import { apiRequest, ApiError } from '../../services/api';
 import { DocumentPreviewModal } from '../DocumentPreviewModal';
 import { StatusText } from '../StatusBadge';
 import type { ExpenseCategoryDto, ExpenseDto } from '../../types/finance';
-import { formatDateCasablanca, formatMad } from '../../utils/format';
+import {
+  formatDateCasablanca,
+  formatMad,
+  getCasablancaTodayIso,
+} from '../../utils/format';
 
 export function ExpensesTab() {
   const [expenses, setExpenses] = useState<ExpenseDto[]>([]);
@@ -24,9 +28,7 @@ export function ExpensesTab() {
   const [supplier, setSupplier] = useState('');
   const [reference, setReference] = useState('');
   const [amount, setAmount] = useState('');
-  const [expenseDate, setExpenseDate] = useState(() =>
-    new Date().toISOString().slice(0, 10)
-  );
+  const [expenseDate, setExpenseDate] = useState(() => getCasablancaTodayIso());
   const [paymentStatus, setPaymentStatus] = useState<'PAYÉE' | 'NON PAYÉE'>(
     'PAYÉE'
   );
@@ -84,9 +86,9 @@ export function ExpensesTab() {
     setSupplier('');
     setReference('');
     setAmount('');
-    setExpenseDate(new Date().toISOString().slice(0, 10));
+    setExpenseDate(getCasablancaTodayIso());
     setPaymentStatus('PAYÉE');
-    setPaymentDate(new Date().toISOString().slice(0, 10));
+    setPaymentDate(getCasablancaTodayIso());
     setPaymentMethod('Virement bancaire');
     setNotes('');
     setFile(null);
@@ -192,7 +194,7 @@ export function ExpensesTab() {
         <button
           type="button"
           onClick={openCreate}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 self-start sm:self-auto"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[42px] sm:min-h-0 px-4 py-2 rounded-md text-xs font-medium text-white bg-navy-900 hover:bg-navy-800 w-full sm:w-auto"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Nouvelle dépense</span>
@@ -250,104 +252,183 @@ export function ExpensesTab() {
             Aucune dépense enregistrée selon ces critères.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-5">Date & Description</th>
-                  <th className="py-3 px-4">Catégorie</th>
-                  <th className="py-3 px-4">Fournisseur / Réf.</th>
-                  <th className="py-3 px-4 text-right">Montant</th>
-                  <th className="py-3 px-4">Statut</th>
-                  <th className="py-3 px-4">Justificatif</th>
-                  <th className="py-3 px-5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {expenses.map((exp) => (
-                  <tr key={exp.id} className="hover:bg-slate-50/70">
-                    <td className="py-3.5 px-5">
-                      <p className="font-semibold text-slate-900">
-                        {exp.description}
-                      </p>
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden divide-y divide-slate-100 text-xs">
+              {expenses.map((exp) => (
+                <div key={exp.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900">{exp.description}</p>
+                      <p className="text-slate-600 mt-0.5">{exp.categoryName}</p>
                       <p className="font-mono text-slate-500 mt-0.5">
                         {formatDateCasablanca(exp.expenseDate)}
                         {exp.paymentMethod ? ` · ${exp.paymentMethod}` : ''}
                       </p>
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
-                      {exp.categoryName}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-600">
-                      <p>{exp.supplier || '—'}</p>
-                      {exp.reference && (
-                        <p className="font-mono text-slate-400">
-                          {exp.reference}
-                        </p>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
-                      {formatMad(exp.amount)}
-                    </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <StatusText status={exp.paymentStatus} />
-                    </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="font-mono tabular-nums font-semibold text-slate-900">
+                        {formatMad(exp.amount)}
+                      </p>
+                      <div className="mt-0.5">
+                        <StatusText status={exp.paymentStatus} />
+                      </div>
+                    </div>
+                  </div>
+                  {(exp.supplier || exp.reference) && (
+                    <p className="text-slate-600">
+                      {exp.supplier || '—'}
+                      {exp.reference ? ` · Réf. ${exp.reference}` : ''}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div>
                       {exp.hasAttachment ? (
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => setPreviewAttachment(exp)}
-                            className="inline-flex items-center gap-1 text-navy-900 hover:underline"
+                            className="inline-flex items-center gap-1 min-h-[38px] px-2.5 py-1.5 rounded border border-slate-200 text-navy-900 hover:bg-slate-50"
                           >
                             <Eye className="h-3.5 w-3.5" />
                             <span>Aperçu</span>
                           </button>
                           <a
                             href={`/api/admin/finance/expenses/${exp.id}/attachment`}
-                            className="text-slate-500 hover:text-navy-900"
+                            className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] rounded border border-slate-200 text-slate-600 hover:text-navy-900"
                             title="Télécharger justificatif"
                           >
                             <Download className="h-3.5 w-3.5" />
                           </a>
                         </div>
                       ) : (
-                        <span className="text-slate-400">Aucun</span>
+                        <span className="text-slate-400">Sans justificatif</span>
                       )}
-                    </td>
-                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(exp)}
-                          className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
-                          title="Modifier"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(exp)}
-                          className="p-1.5 rounded border border-red-200 text-red-600 hover:bg-red-50"
-                          title="Supprimer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
+                    </div>
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(exp)}
+                        className="inline-flex items-center gap-1 min-h-[38px] px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                        title="Modifier"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        <span>Modifier</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(exp)}
+                        className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] rounded border border-red-200 text-red-600 hover:bg-red-50"
+                        title="Supprimer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-5">Date & Description</th>
+                    <th className="py-3 px-4">Catégorie</th>
+                    <th className="py-3 px-4">Fournisseur / Réf.</th>
+                    <th className="py-3 px-4 text-right">Montant</th>
+                    <th className="py-3 px-4">Statut</th>
+                    <th className="py-3 px-4">Justificatif</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {expenses.map((exp) => (
+                    <tr key={exp.id} className="hover:bg-slate-50/70">
+                      <td className="py-3.5 px-5">
+                        <p className="font-semibold text-slate-900">
+                          {exp.description}
+                        </p>
+                        <p className="font-mono text-slate-500 mt-0.5">
+                          {formatDateCasablanca(exp.expenseDate)}
+                          {exp.paymentMethod ? ` · ${exp.paymentMethod}` : ''}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
+                        {exp.categoryName}
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-600">
+                        <p>{exp.supplier || '—'}</p>
+                        {exp.reference && (
+                          <p className="font-mono text-slate-400">
+                            {exp.reference}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                        {formatMad(exp.amount)}
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <StatusText status={exp.paymentStatus} />
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        {exp.hasAttachment ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewAttachment(exp)}
+                              className="inline-flex items-center gap-1 text-navy-900 hover:underline"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              <span>Aperçu</span>
+                            </button>
+                            <a
+                              href={`/api/admin/finance/expenses/${exp.id}/attachment`}
+                              className="text-slate-500 hover:text-navy-900"
+                              title="Télécharger justificatif"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </a>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">Aucun</span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(exp)}
+                            className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                            title="Modifier"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(exp)}
+                            className="p-1.5 rounded border border-red-200 text-red-600 hover:bg-red-50"
+                            title="Supprimer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 
       {/* Create / Edit Expense Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-xl max-h-[92vh] overflow-y-auto">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-xl max-h-[92dvh] overflow-y-auto">
+            <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
               <h4 className="text-sm font-semibold text-slate-900">
                 {editingExpense
                   ? 'Modifier la dépense'
@@ -356,13 +437,13 @@ export function ExpensesTab() {
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-700"
+                className="p-1.5 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 text-xs">
               {formError && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded text-red-700">
                   {formError}
@@ -546,10 +627,12 @@ export function ExpensesTab() {
                 <label className="block font-medium text-slate-700 mb-1">
                   Pièce justificative (PDF, JPG ou PNG)
                 </label>
-                <div className="flex items-center gap-3">
-                  <label className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-200 rounded-md cursor-pointer hover:bg-slate-50">
-                    <Paperclip className="h-3.5 w-3.5" />
-                    <span>{file ? file.name : 'Choisir un fichier'}</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-3 py-2 border border-slate-200 rounded-md cursor-pointer hover:bg-slate-50 max-w-full">
+                    <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate max-w-[240px]">
+                      {file ? file.name : 'Choisir un fichier'}
+                    </span>
                     <input
                       type="file"
                       accept=".pdf,.jpg,.jpeg,.png"
@@ -585,18 +668,18 @@ export function ExpensesTab() {
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-md border border-slate-200 text-slate-700"
+                  className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md border border-slate-200 text-slate-700"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
+                  className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md bg-navy-900 text-white hover:bg-navy-800 disabled:opacity-60"
                 >
                   {saving ? 'Enregistrement...' : 'Enregistrer'}
                 </button>
@@ -608,8 +691,8 @@ export function ExpensesTab() {
 
       {/* Delete Confirm Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md max-h-[92dvh] overflow-y-auto p-4 sm:p-6 space-y-4 text-xs">
             <h4 className="text-sm font-semibold text-slate-900">
               Confirmer la suppression de la dépense
             </h4>
@@ -619,18 +702,18 @@ export function ExpensesTab() {
               Si cette dépense était payée, son mouvement de trésorerie associé sera
               également retiré.
             </p>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="px-3 py-2 rounded border border-slate-200 text-slate-700"
+                className="px-3 py-2 min-h-[40px] sm:min-h-0 rounded border border-slate-200 text-slate-700"
               >
                 Annuler
               </button>
               <button
                 type="button"
                 onClick={handleDelete}
-                className="px-4 py-2 rounded bg-red-700 text-white hover:bg-red-800"
+                className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded bg-red-700 text-white hover:bg-red-800"
               >
                 Supprimer
               </button>

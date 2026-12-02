@@ -66,7 +66,7 @@ export function GedDashboardTab({
           type="button"
           onClick={onRefresh}
           disabled={loading}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 self-start sm:self-auto"
+          className="inline-flex items-center justify-center gap-2 px-3.5 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 w-full sm:w-auto"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
@@ -142,7 +142,7 @@ export function GedDashboardTab({
 
       {/* Per-Company Document Overview */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+        <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
           <div>
             <h4 className="text-sm font-semibold text-slate-900">
               Synthèse documentaire par entreprise
@@ -158,85 +158,161 @@ export function GedDashboardTab({
             Aucune entreprise active enregistrée.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-5">Entreprise</th>
-                  <th className="py-3 px-4 text-right">Total docs</th>
-                  <th className="py-3 px-4 text-right">En vérification</th>
-                  <th className="py-3 px-4 text-right">À corriger</th>
-                  <th className="py-3 px-4 text-right">Demandes ouvertes</th>
-                  <th className="py-3 px-4">Dernière transmission</th>
-                  <th className="py-3 px-5 text-right">Dossier</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {companySummaries.map((c) => {
-                  const isSelected = selectedCompany?.companyId === c.companyId;
-                  return (
-                    <tr
-                      key={c.companyId}
-                      onClick={() =>
-                        setSelectedCompany(isSelected ? null : c)
-                      }
-                      className={`cursor-pointer transition-colors ${
-                        isSelected ? 'bg-slate-50' : 'hover:bg-slate-50/70'
-                      }`}
-                    >
-                      <td className="py-3 px-5">
+          <>
+            <div className="md:hidden divide-y divide-slate-100 text-xs">
+              {companySummaries.map((c) => {
+                const isSelected = selectedCompany?.companyId === c.companyId;
+                return (
+                  <div
+                    key={c.companyId}
+                    onClick={() =>
+                      setSelectedCompany(isSelected ? null : c)
+                    }
+                    className={`p-4 space-y-3 cursor-pointer transition-colors ${
+                      isSelected ? 'bg-slate-50' : 'hover:bg-slate-50/70'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
                         <p className="font-semibold text-slate-900">
                           {c.companyName}
                         </p>
-                        <p className="text-slate-500 font-mono tabular-nums">
+                        <p className="text-slate-500 font-mono tabular-nums mt-0.5">
                           IF {c.ifNumber}
                         </p>
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums font-medium text-slate-900">
-                        {c.totalDocuments}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700 font-medium">
-                        {c.pendingVerificationCount}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
-                        {c.toCorrectCount}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums">
-                        <span className="text-slate-800">
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenCompanyFolder(c.companyId);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded border border-slate-200 bg-white text-navy-900 hover:bg-slate-50 font-medium shrink-0"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Ouvrir</span>
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px] bg-slate-50/80 border border-slate-100 rounded-md p-2.5">
+                      <div>
+                        <span className="text-slate-500">Total docs : </span>
+                        <span className="font-mono tabular-nums font-semibold text-slate-900">
+                          {c.totalDocuments}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Vérification : </span>
+                        <span className="font-mono tabular-nums font-semibold text-amber-700">
+                          {c.pendingVerificationCount}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">À corriger : </span>
+                        <span className="font-mono tabular-nums font-semibold text-slate-800">
+                          {c.toCorrectCount}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Demandes : </span>
+                        <span className="font-mono tabular-nums font-semibold text-slate-800">
                           {c.pendingRequestsCount}
                         </span>
                         {c.overdueRequestsCount > 0 && (
-                          <span className="text-red-700 font-medium ml-1.5">
-                            ({c.overdueRequestsCount} retard)
+                          <span className="text-red-700 font-medium ml-1">
+                            ({c.overdueRequestsCount} ret.)
                           </span>
                         )}
-                      </td>
-                      <td className="py-3 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
-                        {formatDateTimeCasablanca(c.lastTransmissionAt)}
-                      </td>
-                      <td
-                        className="py-3 px-5 text-right whitespace-nowrap"
-                        onClick={(e) => e.stopPropagation()}
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                      Dernière transmission :{' '}
+                      {formatDateTimeCasablanca(c.lastTransmissionAt)}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-5">Entreprise</th>
+                    <th className="py-3 px-4 text-right">Total docs</th>
+                    <th className="py-3 px-4 text-right">En vérification</th>
+                    <th className="py-3 px-4 text-right">À corriger</th>
+                    <th className="py-3 px-4 text-right">Demandes ouvertes</th>
+                    <th className="py-3 px-4">Dernière transmission</th>
+                    <th className="py-3 px-5 text-right">Dossier</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {companySummaries.map((c) => {
+                    const isSelected = selectedCompany?.companyId === c.companyId;
+                    return (
+                      <tr
+                        key={c.companyId}
+                        onClick={() =>
+                          setSelectedCompany(isSelected ? null : c)
+                        }
+                        className={`cursor-pointer transition-colors ${
+                          isSelected ? 'bg-slate-50' : 'hover:bg-slate-50/70'
+                        }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => onOpenCompanyFolder(c.companyId)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-slate-200 text-navy-900 hover:bg-slate-50 font-medium"
+                        <td className="py-3 px-5">
+                          <p className="font-semibold text-slate-900">
+                            {c.companyName}
+                          </p>
+                          <p className="text-slate-500 font-mono tabular-nums">
+                            IF {c.ifNumber}
+                          </p>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-medium text-slate-900">
+                          {c.totalDocuments}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700 font-medium">
+                          {c.pendingVerificationCount}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
+                          {c.toCorrectCount}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums">
+                          <span className="text-slate-800">
+                            {c.pendingRequestsCount}
+                          </span>
+                          {c.overdueRequestsCount > 0 && (
+                            <span className="text-red-700 font-medium ml-1.5">
+                              ({c.overdueRequestsCount} retard)
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                          {formatDateTimeCasablanca(c.lastTransmissionAt)}
+                        </td>
+                        <td
+                          className="py-3 px-5 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Ouvrir le dossier</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                          <button
+                            type="button"
+                            onClick={() => onOpenCompanyFolder(c.companyId)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-slate-200 text-navy-900 hover:bg-slate-50 font-medium"
+                          >
+                            <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Ouvrir le dossier</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {selectedCompany && (
-          <div className="p-5 bg-slate-50 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
+          <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
             <div>
               <h5 className="font-semibold text-slate-900 mb-2">
                 Répartition par catégorie — {selectedCompany.companyName}
@@ -290,14 +366,14 @@ export function GedDashboardTab({
       {/* Recent Submissions & Recent Documents */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex items-center justify-between">
             <h4 className="text-sm font-semibold text-slate-900">
               Dernières transmissions clients
             </h4>
             <button
               type="button"
               onClick={() => onOpenSubmissions('ALL')}
-              className="text-xs font-medium text-navy-900 hover:underline"
+              className="text-xs font-medium text-navy-900 hover:underline py-1"
             >
               Tout voir
             </button>
@@ -311,7 +387,7 @@ export function GedDashboardTab({
               {recentSubmissions.slice(0, 6).map((sub) => (
                 <div
                   key={sub.id}
-                  className="px-5 py-3 flex items-center justify-between gap-3"
+                  className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
                     <p className="font-semibold text-slate-900 truncate">
@@ -335,7 +411,7 @@ export function GedDashboardTab({
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200">
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-200">
             <h4 className="text-sm font-semibold text-slate-900">
               Derniers documents ajoutés
             </h4>
@@ -349,7 +425,7 @@ export function GedDashboardTab({
               {recentDocuments.slice(0, 6).map((doc) => (
                 <div
                   key={doc.id}
-                  className="px-5 py-3 flex items-center justify-between gap-3"
+                  className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
                     <p className="font-semibold text-slate-900 truncate">
@@ -365,7 +441,7 @@ export function GedDashboardTab({
                       type="button"
                       onClick={() => setPreviewDoc(doc)}
                       aria-label={`Aperçu ${doc.title}`}
-                      className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                      className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
                     >
                       <Eye className="h-3.5 w-3.5" />
                     </button>
@@ -373,7 +449,7 @@ export function GedDashboardTab({
                       href={`/api/admin/documents/${doc.id}/download`}
                       download={doc.originalFilename}
                       aria-label={`Télécharger ${doc.title}`}
-                      className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                      className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
                     >
                       <Download className="h-3.5 w-3.5" />
                     </a>

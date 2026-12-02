@@ -92,11 +92,11 @@ export function LoginPage() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
       {/* Left Institutional Brand Column */}
-      <div className="lg:w-[44%] bg-navy-900 text-slate-100 p-8 sm:p-12 lg:p-16 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-navy-800">
+      <div className="lg:w-[44%] bg-navy-900 text-slate-100 p-5 sm:p-12 lg:p-16 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-navy-800">
         <div>
           <div className="flex items-center gap-3">
             <div
-              className="h-10 w-10 rounded-md bg-navy-800 border border-gold-500/60 flex items-center justify-center text-gold-400 font-semibold text-base tracking-tight"
+              className="h-10 w-10 rounded-md bg-navy-800 border border-gold-500/60 flex items-center justify-center text-gold-400 font-semibold text-base tracking-tight shrink-0"
               aria-hidden="true"
             >
               SC
@@ -111,11 +111,11 @@ export function LoginPage() {
             </div>
           </div>
 
-          <div className="mt-12 lg:mt-20 max-w-md space-y-5">
+          <div className="mt-8 sm:mt-12 lg:mt-20 max-w-md space-y-4 sm:space-y-5">
             <p className="text-xs font-medium tracking-wide text-gold-400">
               Plateforme privée de cabinet
             </p>
-            <h1 className="text-3xl sm:text-4xl font-semibold text-white leading-tight">
+            <h1 className="text-2xl sm:text-4xl font-semibold text-white leading-tight">
               Pilotage comptable, fiscal et documentaire sécurisé.
             </h1>
             <p className="text-sm text-slate-300 leading-relaxed">
@@ -126,7 +126,7 @@ export function LoginPage() {
           </div>
         </div>
 
-        <div className="mt-12 pt-8 border-t border-navy-800 grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs text-slate-300">
+        <div className="mt-8 sm:mt-12 pt-6 sm:pt-8 border-t border-navy-800 grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 text-xs text-slate-300">
           <div>
             <p className="font-semibold text-white">Isolation par entreprise</p>
             <p className="mt-1 text-slate-400">
@@ -145,8 +145,8 @@ export function LoginPage() {
       </div>
 
       {/* Right Authentication Form Column */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-12">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-6 sm:p-8">
+      <div className="flex-1 flex items-center justify-center p-4 sm:p-12">
+        <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-5 sm:p-8">
           {requiresBootstrap ? (
             <div>
               <div className="flex items-center gap-2.5 text-navy-900 mb-2">
@@ -266,7 +266,7 @@ export function LoginPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full mt-2 py-2.5 px-4 rounded-md text-sm font-medium text-white bg-navy-900 hover:bg-navy-800 transition-colors disabled:opacity-60"
+                  className="w-full mt-2 py-2.5 px-4 min-h-[44px] rounded-md text-sm font-medium text-white bg-navy-900 hover:bg-navy-800 transition-colors disabled:opacity-60"
                 >
                   {submitting
                     ? 'Initialisation en cours...'
@@ -299,7 +299,7 @@ export function LoginPage() {
                     setMode('ADMIN');
                     setError(null);
                   }}
-                  className={`flex items-center justify-center gap-2 py-2 px-3 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 sm:px-3 min-h-[42px] sm:min-h-0 rounded text-xs font-medium transition-colors whitespace-nowrap ${
                     mode === 'ADMIN'
                       ? 'bg-white text-navy-900 shadow-xs border border-slate-200'
                       : 'text-slate-600 hover:text-slate-900'
@@ -316,7 +316,7 @@ export function LoginPage() {
                     setMode('CLIENT');
                     setError(null);
                   }}
-                  className={`flex items-center justify-center gap-2 py-2 px-3 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 sm:px-3 min-h-[42px] sm:min-h-0 rounded text-xs font-medium transition-colors whitespace-nowrap ${
                     mode === 'CLIENT'
                       ? 'bg-white text-navy-900 shadow-xs border border-slate-200'
                       : 'text-slate-600 hover:text-slate-900'
@@ -399,7 +399,7 @@ export function LoginPage() {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full mt-2 py-2.5 px-4 rounded-md text-sm font-medium text-white bg-navy-900 hover:bg-navy-800 transition-colors disabled:opacity-60"
+                    className="w-full mt-2 py-2.5 px-4 min-h-[44px] rounded-md text-sm font-medium text-white bg-navy-900 hover:bg-navy-800 transition-colors disabled:opacity-60"
                   >
                     {submitting
                       ? 'Vérification...'
@@ -465,7 +465,7 @@ export function LoginPage() {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full mt-2 py-2.5 px-4 rounded-md text-sm font-medium text-white bg-navy-900 hover:bg-navy-800 transition-colors disabled:opacity-60"
+                    className="w-full mt-2 py-2.5 px-4 min-h-[44px] rounded-md text-sm font-medium text-white bg-navy-900 hover:bg-navy-800 transition-colors disabled:opacity-60"
                   >
                     {submitting
                       ? 'Vérification...'

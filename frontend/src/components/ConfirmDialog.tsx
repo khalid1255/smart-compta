@@ -49,12 +49,12 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
     >
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+      <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto">
         <div>
           <h3
             id="confirm-dialog-title"
@@ -87,12 +87,12 @@ export function ConfirmDialog({
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-3 pt-2">
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 sm:gap-3 pt-2">
           <button
             type="button"
             onClick={onCancel}
             disabled={loading}
-            className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors"
+            className="min-h-[42px] sm:min-h-0 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors"
           >
             {cancelLabel}
           </button>
@@ -100,7 +100,7 @@ export function ConfirmDialog({
             type="button"
             disabled={!canConfirm || loading}
             onClick={() => onConfirm(typed)}
-            className={`px-4 py-2 text-xs font-medium rounded-md transition-colors disabled:opacity-50 ${btnStyle}`}
+            className={`min-h-[42px] sm:min-h-0 px-4 py-2 text-xs font-medium rounded-md transition-colors disabled:opacity-50 ${btnStyle}`}
           >
             {loading ? 'Traitement...' : confirmLabel}
           </button>
