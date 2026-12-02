@@ -517,12 +517,12 @@ export function InvoicesTab({
   if (selectedInvoice) {
     return (
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => setSelectedInvoice(null)}
-              className="min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              className="min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 print:hidden"
             >
               Retour aux factures
             </button>
@@ -540,7 +540,7 @@ export function InvoicesTab({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
             {selectedInvoice.status === 'Brouillon' && (
               <button
                 type="button"
@@ -597,7 +597,7 @@ export function InvoicesTab({
             <button
               type="button"
               onClick={() => window.print()}
-              className="hidden sm:inline-flex items-center gap-1 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
             >
               <Printer className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Imprimer</span>
@@ -605,7 +605,7 @@ export function InvoicesTab({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs print-avoid-break">
           <div>
             <p className="text-slate-500">Date d'émission</p>
             <p className="mt-1 font-mono tabular-nums font-medium text-slate-900">
@@ -652,8 +652,8 @@ export function InvoicesTab({
         </div>
 
         {/* Invoice Lines */}
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="md:hidden divide-y divide-slate-100 text-xs">
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden print:overflow-visible">
+          <div className="md:hidden print:hidden divide-y divide-slate-100 text-xs">
             {(selectedInvoice.items || []).map((it, i) => (
               <div key={it.id || i} className="p-4 space-y-1.5">
                 <div className="flex items-start justify-between gap-2">
@@ -674,7 +674,7 @@ export function InvoicesTab({
             ))}
           </div>
 
-          <div className="hidden md:block overflow-x-auto">
+          <div className="hidden md:block print:block overflow-x-auto print:overflow-visible">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 font-medium text-slate-500">
@@ -718,8 +718,8 @@ export function InvoicesTab({
         </div>
 
         {/* Payments & History */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
-          <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs print:grid-cols-1">
+          <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3 print:overflow-visible">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-semibold text-slate-900">
                 Suivi des règlements ({detailPayments.filter((p) => !p.isVoided).length} actif(s))
@@ -730,7 +730,7 @@ export function InvoicesTab({
                   <button
                     type="button"
                     onClick={() => onQuickRecordPayment(selectedInvoice)}
-                    className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 rounded bg-emerald-700 text-white hover:bg-emerald-800 font-medium"
+                    className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 rounded bg-emerald-700 text-white hover:bg-emerald-800 font-medium print:hidden"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Ajouter un versement</span>
@@ -745,7 +745,7 @@ export function InvoicesTab({
                 {detailPayments.map((p) => (
                   <div
                     key={p.id}
-                    className={`border rounded p-3 space-y-2 ${
+                    className={`border rounded p-3 space-y-2 print-avoid-break ${
                       p.isVoided
                         ? 'border-red-200 bg-red-50/30 text-slate-500'
                         : 'border-slate-200'
@@ -806,7 +806,7 @@ export function InvoicesTab({
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100 print:hidden">
                       <button
                         type="button"
                         onClick={() => openHistoryPayModal(p)}

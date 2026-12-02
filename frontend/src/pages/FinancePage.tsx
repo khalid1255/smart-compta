@@ -72,7 +72,7 @@ export function FinancePage({
   return (
     <div className="space-y-6">
       {/* Sub-navigation bar */}
-      <div className="bg-white border border-slate-200 rounded-lg p-1.5 sm:p-2 flex items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap">
+      <div className="bg-white border border-slate-200 rounded-lg p-1.5 sm:p-2 flex items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap print:hidden">
         {TABS.map((t) => {
           const isActive = t.id === activeTab;
           return (

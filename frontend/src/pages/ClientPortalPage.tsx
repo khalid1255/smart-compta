@@ -718,7 +718,7 @@ export function ClientPortalPage({
               <button
                 type="button"
                 onClick={() => setSelectedQuote(null)}
-                className="min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                className="min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 print:hidden"
               >
                 Retour à mes devis
               </button>
@@ -736,7 +736,7 @@ export function ClientPortalPage({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 print:hidden">
               <button
                 type="button"
                 onClick={() =>
@@ -761,7 +761,7 @@ export function ClientPortalPage({
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg p-6 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <div className="bg-white border border-slate-200 rounded-lg p-6 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs print-avoid-break">
             <div>
               <p className="text-slate-500">Date d'émission</p>
               <p className="mt-1 font-mono tabular-nums font-medium text-slate-900">
@@ -782,8 +782,8 @@ export function ClientPortalPage({
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="overflow-x-auto">
+          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden print:overflow-visible">
+            <div className="overflow-x-auto print:overflow-visible">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
@@ -852,7 +852,7 @@ export function ClientPortalPage({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
-            <div className="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-6 space-y-3">
+            <div className="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-6 space-y-3 print-avoid-break">
               {selectedQuote.paymentTerms && (
                 <div>
                   <h4 className="font-semibold text-slate-900">
@@ -880,7 +880,7 @@ export function ClientPortalPage({
                 </div>
               )}
             </div>
-            <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-2">
+            <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-2 print-avoid-break">
               <div className="flex justify-between">
                 <span className="text-slate-600">Total HT brut</span>
                 <span className="font-mono tabular-nums">
@@ -1155,7 +1155,7 @@ export function ClientPortalPage({
               <button
                 type="button"
                 onClick={() => setSelectedInvoice(null)}
-                className="min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                className="min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 print:hidden"
               >
                 Retour à mes factures
               </button>
@@ -1173,7 +1173,7 @@ export function ClientPortalPage({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 print:hidden">
               <button
                 type="button"
                 onClick={() =>
@@ -1199,7 +1199,7 @@ export function ClientPortalPage({
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg p-6 grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs">
+          <div className="bg-white border border-slate-200 rounded-lg p-6 grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs print-avoid-break">
             <div>
               <p className="text-slate-500">Date d'émission</p>
               <p className="mt-1 font-mono tabular-nums font-medium text-slate-900">
@@ -1253,8 +1253,8 @@ export function ClientPortalPage({
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="overflow-x-auto">
+          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden print:overflow-visible">
+            <div className="overflow-x-auto print:overflow-visible">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 font-medium text-slate-500">
@@ -1306,7 +1306,7 @@ export function ClientPortalPage({
                 {selectedInvoice.payments!.map((p) => (
                   <div
                     key={p.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-slate-200 rounded p-3"
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-slate-200 rounded p-3 print-avoid-break"
                   >
                     <div>
                       <p className="font-mono font-semibold text-navy-900">
@@ -1330,7 +1330,7 @@ export function ClientPortalPage({
                             url: `/api/client/payments/${p.id}/receipt-pdf`,
                           })
                         }
-                        className="inline-flex items-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                        className="inline-flex items-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 print:hidden"
                       >
                         <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Aperçu reçu</span>
@@ -1338,7 +1338,7 @@ export function ClientPortalPage({
                       <a
                         href={`/api/client/payments/${p.id}/receipt-pdf`}
                         download={`${p.receiptReference}.pdf`}
-                        className="inline-flex items-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800"
+                        className="inline-flex items-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 py-1.5 rounded bg-navy-900 text-white hover:bg-navy-800 print:hidden"
                       >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Reçu PDF</span>

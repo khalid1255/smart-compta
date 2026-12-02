@@ -55,33 +55,66 @@
 }
 
 @page {
-  size: A4;
+  size: A4 portrait;
   margin: 12mm;
 }
 
 @media print {
   html,
-  body {
+  body,
+  #root {
     height: auto !important;
     min-height: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
     overflow: visible !important;
     background: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   aside,
   header,
+  nav,
+  [role="dialog"],
+  [aria-modal="true"],
   .no-print {
     display: none !important;
   }
 
   main {
+    display: block !important;
     padding: 0 !important;
     margin: 0 !important;
     max-width: none !important;
     width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+
+  main > div {
+    padding-bottom: 0 !important;
+    margin-bottom: 0 !important;
+  }
+
+  .min-h-screen {
+    min-height: 0 !important;
+    height: auto !important;
+  }
+
+  .overflow-hidden,
+  .overflow-x-auto,
+  .overflow-y-auto,
+  .overflow-auto {
+    overflow: visible !important;
   }
 
   table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    break-inside: auto;
     page-break-inside: auto;
   }
 
@@ -89,9 +122,27 @@
     display: table-header-group;
   }
 
+  tfoot {
+    display: table-footer-group;
+  }
+
+  tbody {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
   tr,
   .print-avoid-break {
-    break-inside: avoid;
-    page-break-inside: avoid;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .print-keep-with-next {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
   }
 }

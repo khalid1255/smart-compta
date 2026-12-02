@@ -601,4 +601,115 @@ describe('SMART COMPTA — PDF Pagination & Zero Blank Pages (Devis & Factures)'
     const sPages = assertNoBlankPages(sBuf, 'Client statement');
     assert.equal(sPages.pageCount, 1);
   });
+
+  it('7. Trailing newlines, whitespace notes/observations, tall client headers, logo & 1..25 item sweep never create blank pages', async () => {
+    // Minimal 1x1 PNG data URL to verify logo rendering preserves pagination
+    const tinyPngBase64 =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const settingsWithLogo: BusinessSettingsDto = {
+      ...baseSettings,
+      cabinetName:
+        'CABINET D’EXPERTISE COMPTABLE, AUDIT & CONSEIL JURIDIQUE SMART COMPTA MAROC SARL',
+      logoUrl: tinyPngBase64,
+    };
+
+    // Sweep 1..25 items with trailing newlines & whitespace-only fields
+    for (let count = 1; count <= 25; count += 2) {
+      const qItems = Array.from({ length: count }, (_, idx) =>
+        makeQuotationItem(idx, {
+          label: `Prestation comptable ${idx + 1}`,
+          description: 'Suivi mensuel et déclarations réglementaires.',
+        })
+      );
+      const qBuf = await generateQuotationPdfBuffer(
+        makeQuotation({
+          items: qItems,
+          paymentTerms: '   \n  ',
+          notes:
+            Array.from(
+              { length: 24 },
+              (_, i) => `Clause ${i + 1} : Respect des délais de transmission des pièces.`
+            ).join('\n') + '\n\n\n\n',
+          conditions: 'Conditions standard applicables.\n\n\n',
+          additionalFees: 250,
+          additionalFeesLabel: 'Débours administratifs & timbres fiscaux',
+        }),
+        settingsWithLogo
+      );
+      const qRes = assertNoBlankPages(qBuf, `Sweep quotation (${count} items)`);
+      // Verify no page contains ONLY signature boxes without totals when totals+sig fit together
+      for (let p = 0; p < qRes.pageStreams.length; p++) {
+        const textOps = (qRes.pageStreams[p].match(/\bTj\b|\bTJ\b/g) || []).length;
+        assert.ok(
+          textOps >= 6,
+          `Sweep quotation (${count} items) page ${p + 1} too sparse (textOps=${textOps})`
+        );
+      }
+
+      const iItems = Array.from({ length: count }, (_, idx) =>
+        makeInvoiceItem(idx, {
+          label: `Honoraire mensuel ${idx + 1}`,
+          description: 'Tenue comptable, TVA et déclarations sociales.',
+        })
+      );
+      const iBuf = await generateInvoicePdfBuffer(
+        makeInvoice({
+          items: iItems,
+          paymentTerms: '   \n\n',
+          observations:
+            Array.from(
+              { length: 28 },
+              (_, i) =>
+                `Observation ${i + 1} : Facture payable à réception par virement bancaire sur notre compte.`
+            ).join('\n') + '\n\n\n\n',
+          payments: [
+            makePayment(0, {
+              paymentMethod: 'Virement bancaire',
+              paymentReference: 'REF-TRES-LONGUE-POUR-TEST-MULTI-LIGNES-2026-0001',
+            }),
+          ],
+        }),
+        settingsWithLogo,
+        baseFinSettings
+      );
+      assertNoBlankPages(iBuf, `Sweep invoice (${count} items)`);
+    }
+
+    // Very tall client box pushing table start near bottom of page 1
+    const tallClient = {
+      companyName:
+        'GROUPEMENT INDUSTRIEL ET COMMERCIAL DE DÉVELOPPEMENT ÉCONOMIQUE DU GRAND CASABLANCA SARL AU',
+      legalForm: 'Société à Responsabilité Limitée à Associé Unique',
+      ifNumber: '99887766',
+      iceNumber: '001122334455667',
+      rcNumber: '123456 / Casablanca',
+      address: Array.from(
+        { length: 18 },
+        (_, i) => `Ligne adresse détaillée n°${i + 1}, Zone Industrielle Bouskoura`
+      ).join('\n'),
+      city: 'Casablanca',
+      phone: '+212 5 22 00 11 22',
+      email: 'comptabilite@groupement-industriel.ma',
+    };
+
+    const tallQ = await generateQuotationPdfBuffer(
+      makeQuotation({
+        clientSnapshot: tallClient,
+        items: Array.from({ length: 4 }, (_, i) => makeQuotationItem(i)),
+      }),
+      settingsWithLogo
+    );
+    assertNoBlankPages(tallQ, 'Tall client quotation');
+
+    const tallI = await generateInvoicePdfBuffer(
+      makeInvoice({
+        clientSnapshot: tallClient,
+        items: Array.from({ length: 4 }, (_, i) => makeInvoiceItem(i)),
+        observations: 'Merci de votre confiance.\n\n\n',
+      }),
+      settingsWithLogo,
+      baseFinSettings
+    );
+    assertNoBlankPages(tallI, 'Tall client invoice');
+  });
 });

@@ -15,6 +15,7 @@ import {
   Eye,
   FileCheck2,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   Settings,
@@ -1354,7 +1355,7 @@ export function QuotationsPage({
             <button
               type="button"
               onClick={() => setViewMode('list')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-0 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 print:hidden"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Liste des devis</span>
@@ -1373,7 +1374,7 @@ export function QuotationsPage({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
             <select
               value={q.status}
               onChange={(e) =>
@@ -1408,6 +1409,15 @@ export function QuotationsPage({
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Télécharger PDF</span>
             </a>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            >
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Imprimer</span>
+            </button>
 
             <button
               type="button"
@@ -1468,7 +1478,7 @@ export function QuotationsPage({
 
         {notice && (
           <div
-            className={`px-4 py-3 rounded-md border text-xs flex items-center justify-between ${
+            className={`px-4 py-3 rounded-md border text-xs flex items-center justify-between print:hidden ${
               notice.type === 'success'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                 : 'bg-red-50 border-red-200 text-red-900'
@@ -1482,7 +1492,7 @@ export function QuotationsPage({
         )}
 
         {/* Snapshot Info */}
-        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 text-xs">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 text-xs print-avoid-break">
           <div>
             <p className="text-slate-500">Client (instantané du devis)</p>
             <p className="font-semibold text-slate-900 mt-1">
@@ -1549,8 +1559,8 @@ export function QuotationsPage({
         )}
 
         {/* Items Table */}
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="md:hidden divide-y divide-slate-100 text-xs">
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden print:overflow-visible">
+          <div className="md:hidden print:hidden divide-y divide-slate-100 text-xs">
             {(q.items || []).map((it) => (
               <div key={it.id} className="p-4 space-y-2">
                 <div className="flex items-start justify-between gap-2">
@@ -1614,7 +1624,7 @@ export function QuotationsPage({
             )}
           </div>
 
-          <div className="hidden md:block overflow-x-auto">
+          <div className="hidden md:block print:block overflow-x-auto print:overflow-visible">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
@@ -1697,7 +1707,7 @@ export function QuotationsPage({
 
         {/* Summary & Notes */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
-          <div className="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+          <div className="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-6 space-y-4 print-avoid-break">
             {q.paymentTerms && (
               <div>
                 <h4 className="font-semibold text-slate-900">
@@ -1728,7 +1738,7 @@ export function QuotationsPage({
             )}
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-2.5">
+          <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-2.5 print-avoid-break">
             <div className="flex justify-between">
               <span className="text-slate-600">Total HT brut</span>
               <span className="font-mono tabular-nums text-slate-900">
