@@ -805,34 +805,48 @@ describe('SMART COMPTA — Phase 8: Gestion Documentaire Avancée & Espace Clien
   });
 
   it('10. Détection automatique des demandes en retard / échéance proche & notifications idempotentes', async () => {
+    const addCasablancaDaysIso = (base: Date, days: number): string =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Africa/Casablanca',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date(base.getTime() + days * 24 * 60 * 60 * 1000));
+
+    const now = new Date();
+    const dueDateIso = addCasablancaDaysIso(now, 5);
+    const soonDateIso = addCasablancaDaysIso(now, 3);
+    const overdueDateIso = addCasablancaDaysIso(now, 8);
+
     const reqDueSoon = await apiCall('/api/admin/document-requests', {
       method: 'POST',
       cookie: adminCookie,
       body: {
         companyId: company2Id,
-        title: 'État CNSS Novembre 2026',
+        title: 'État CNSS Mensuel',
         category: 'Documents CNSS',
-        dueDate: '2026-12-05',
+        dueDate: dueDateIso,
       },
     });
     assert.equal(reqDueSoon.status, 201);
+    assert.equal(reqDueSoon.data.request.status, 'En attente');
     request2Id = reqDueSoon.data.request.id;
 
-    // Run sync with referenceDate = 2026-12-03 (due soon <= 3 days)
+    // Run sync 2 days before dueDate (due soon <= 3 days)
     const syncSoon = syncOverdueDocumentRequests(
-      new Date('2026-12-03T10:00:00Z')
+      new Date(`${soonDateIso}T10:00:00Z`)
     );
     assert.ok(syncSoon.createdAlerts >= 1);
 
-    // Run sync with referenceDate = 2026-12-08 (past due -> En retard)
+    // Run sync 3 days after dueDate (past due -> En retard)
     const syncOverdue = syncOverdueDocumentRequests(
-      new Date('2026-12-08T10:00:00Z')
+      new Date(`${overdueDateIso}T10:00:00Z`)
     );
     assert.ok(syncOverdue.markedOverdue >= 1);
 
     // Idempotent second run on same day creates 0 duplicates
     const syncRepeat = syncOverdueDocumentRequests(
-      new Date('2026-12-08T15:00:00Z')
+      new Date(`${overdueDateIso}T15:00:00Z`)
     );
     assert.equal(syncRepeat.createdAlerts, 0);
 

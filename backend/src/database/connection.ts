@@ -7,15 +7,39 @@ import {
   hasExistingBusinessData,
   type DbSelectionSource,
 } from '../config/env.ts';
+import { PostgresDbAdapter } from './pgPool.ts';
+import { SqliteDbAdapter } from './sqliteAdapter.ts';
+import type { DatabaseEngine, DbAdapter } from './types.ts';
 
 let dbInstance: Database.Database | null = null;
 let currentDbPath: string | null = null;
+let asyncAdapterInstance: DbAdapter | null = null;
 
 export interface DatabaseDiagnostics {
+  engine: DatabaseEngine;
+  postgresConfigured: boolean;
   dbPath: string | null;
   journalMode: string | null;
   selectionSource: DbSelectionSource;
   isFallbackActive: boolean;
+  fileStorageDriver: 'local' | 'external';
+  isFileStoragePersistentConfirmed: boolean;
+}
+
+export function resolveDatabaseEngine(): DatabaseEngine {
+  const config = getAppConfig();
+  if (config.dbEngine === 'sqlite') {
+    return 'sqlite';
+  }
+  if (config.dbEngine === 'postgres') {
+    if (!config.databaseUrl) {
+      throw new Error(
+        'DB_ENGINE=postgres est configuré mais DATABASE_URL est absent.'
+      );
+    }
+    return 'postgres';
+  }
+  return config.databaseUrl ? 'postgres' : 'sqlite';
 }
 
 function openSqliteDatabase(
@@ -103,6 +127,49 @@ export function getDb(): Database.Database {
   return dbInstance;
 }
 
+export async function initAsyncDatabase(options?: {
+  engine?: DatabaseEngine;
+  customDbPath?: string;
+  schemaName?: string;
+}): Promise<DbAdapter> {
+  const config = getAppConfig();
+  const engine = options?.engine ?? resolveDatabaseEngine();
+
+  if (asyncAdapterInstance && asyncAdapterInstance.engine === engine && !options?.schemaName) {
+    return asyncAdapterInstance;
+  }
+
+  if (asyncAdapterInstance) {
+    await asyncAdapterInstance.close();
+    asyncAdapterInstance = null;
+  }
+
+  if (engine === 'postgres') {
+    asyncAdapterInstance = new PostgresDbAdapter({
+      connectionString: config.databaseUrl,
+      poolMax: config.pgPoolMax,
+      sslMode: config.pgSslMode,
+      schemaName: options?.schemaName,
+    });
+    return asyncAdapterInstance;
+  }
+
+  const sqliteDb = initDatabase(options?.customDbPath);
+  asyncAdapterInstance = new SqliteDbAdapter(
+    sqliteDb,
+    currentDbPath || config.dbPath,
+    () => closeDb()
+  );
+  return asyncAdapterInstance;
+}
+
+export async function getAsyncDb(): Promise<DbAdapter> {
+  if (!asyncAdapterInstance) {
+    return initAsyncDatabase();
+  }
+  return asyncAdapterInstance;
+}
+
 export function getDatabaseDiagnostics(): DatabaseDiagnostics {
   const config = getAppConfig();
   let journalMode: string | null = null;
@@ -113,11 +180,16 @@ export function getDatabaseDiagnostics(): DatabaseDiagnostics {
       journalMode = null;
     }
   }
+  const activeEngine = asyncAdapterInstance?.engine ?? resolveDatabaseEngine();
   return {
+    engine: activeEngine,
+    postgresConfigured: Boolean(config.databaseUrl),
     dbPath: currentDbPath || config.dbPath,
     journalMode,
     selectionSource: config.dbSelectionSource,
     isFallbackActive: config.isDbFallbackActive,
+    fileStorageDriver: config.fileStorageDriver,
+    isFileStoragePersistentConfirmed: config.isFileStoragePersistentConfirmed,
   };
 }
 
@@ -131,5 +203,18 @@ export function closeDb(): void {
     dbInstance.close();
     dbInstance = null;
     currentDbPath = null;
+  }
+  if (asyncAdapterInstance?.engine === 'sqlite') {
+    asyncAdapterInstance = null;
+  }
+}
+
+export async function closeAsyncDb(): Promise<void> {
+  if (asyncAdapterInstance) {
+    const adapter = asyncAdapterInstance;
+    asyncAdapterInstance = null;
+    await adapter.close();
+  } else {
+    closeDb();
   }
 }

@@ -6,6 +6,7 @@ import express from 'express';
 import { createApiApp } from './backend/src/app.ts';
 import { getAppConfig } from './backend/src/config/env.ts';
 import {
+  closeAsyncDb,
   closeDb,
   getDatabaseDiagnostics,
   initDatabase,
@@ -15,11 +16,25 @@ import { purgeExpiredSessions } from './backend/src/services/auth.service.ts';
 import { runReminderAutomation } from './backend/src/services/taxReminders.service.ts';
 
 async function startServer() {
+  if (process.env.RUN_PG_STEP_A_VERIFY === '1') {
+    try {
+      const { runPostgresStepAVerificationOnce } = await import(
+        './backend/src/scripts/verifyPostgresStepA.ts'
+      );
+      await runPostgresStepAVerificationOnce();
+    } catch {
+      console.log('POSTGRES_STEP_A_TEST=FAIL');
+      console.log('POSTGRES_STEP_A_MIGRATIONS=0');
+      console.log('POSTGRES_STEP_A_TABLES=0');
+      console.log('POSTGRES_STEP_A_LEFTOVER_SCHEMAS=-1');
+    }
+  }
+
   const config = getAppConfig();
   const db = initDatabase(config.dbPath);
   const diagnostics = getDatabaseDiagnostics();
   console.log(
-    `SMART COMPTA DB: path=${diagnostics.dbPath} source=${diagnostics.selectionSource} fallback=${diagnostics.isFallbackActive} journal=${diagnostics.journalMode}`
+    `SMART COMPTA DB: engine=${diagnostics.engine} pgConfigured=${diagnostics.postgresConfigured} path=${diagnostics.dbPath} source=${diagnostics.selectionSource} fallback=${diagnostics.isFallbackActive} journal=${diagnostics.journalMode} fileStorage=${diagnostics.fileStorageDriver} storageConfirmed=${diagnostics.isFileStoragePersistentConfirmed}`
   );
   if (
     config.nodeEnv === 'production' &&
@@ -28,6 +43,14 @@ async function startServer() {
   ) {
     console.warn(
       'SMART COMPTA AVERTISSEMENT: DATA_DIR ou DB_PATH non défini explicitement en production.'
+    );
+  }
+  if (
+    config.nodeEnv === 'production' &&
+    !config.isFileStoragePersistentConfirmed
+  ) {
+    console.warn(
+      'SMART COMPTA AVERTISSEMENT: Stockage persistant des fichiers (GED / pièces jointes) non confirmé. Ne pas considérer /data comme persistant sans volume persistant dédié ou stockage externe.'
     );
   }
 
@@ -96,14 +119,14 @@ async function startServer() {
     shuttingDown = true;
     httpServer.close(() => {
       closeDb();
-      process.exit(0);
+      void closeAsyncDb().finally(() => process.exit(0));
     });
     if (typeof httpServer.closeIdleConnections === 'function') {
       httpServer.closeIdleConnections();
     }
     setTimeout(() => {
       closeDb();
-      process.exit(0);
+      void closeAsyncDb().finally(() => process.exit(0));
     }, 3000).unref();
   };
   process.once('SIGINT', shutdown);

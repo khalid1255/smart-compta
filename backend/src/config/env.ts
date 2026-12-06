@@ -10,13 +10,23 @@ export type DbSelectionSource =
   | 'default-data-dir'
   | 'temp-fallback';
 
+export type ConfiguredDbEngine = 'auto' | 'postgres' | 'sqlite';
+export type PgSslMode = 'auto' | 'disable' | 'require' | 'verify-full';
+export type FileStorageDriver = 'local' | 'external';
+
 export interface AppConfig {
   port: number;
   nodeEnv: string;
+  databaseUrl: string;
+  dbEngine: ConfiguredDbEngine;
+  pgPoolMax: number;
+  pgSslMode: PgSslMode;
   dataDir: string;
   dbPath: string;
   documentsDir: string;
   backupsDir: string;
+  fileStorageDriver: FileStorageDriver;
+  isFileStoragePersistentConfirmed: boolean;
   dbSelectionSource: DbSelectionSource;
   isDbFallbackActive: boolean;
   sessionCookieName: string;
@@ -253,8 +263,10 @@ export function getAppConfig(): AppConfig {
     cachedDefaultDataDir = { cwd, dataDir, source: dbSelectionSource };
   }
 
-  const documentsDir =
-    dbPath === ':memory:'
+  const envDocumentsDir = (process.env.DOCUMENTS_DIR || '').trim();
+  const documentsDir = envDocumentsDir
+    ? path.resolve(cwd, envDocumentsDir)
+    : dbPath === ':memory:'
       ? path.join(dataDir, 'documents')
       : path.join(path.dirname(dbPath), 'documents');
   const envBackupDir = (process.env.BACKUP_DIR || '').trim();
@@ -342,6 +354,39 @@ export function getAppConfig(): AppConfig {
     }
   );
 
+  const databaseUrl = sanitizeEnvSecret(process.env.DATABASE_URL, {
+    envVarName: 'DATABASE_URL',
+  });
+  const rawDbEngine = (process.env.DB_ENGINE || '').trim().toLowerCase();
+  const dbEngine: ConfiguredDbEngine =
+    rawDbEngine === 'postgres' || rawDbEngine === 'sqlite'
+      ? rawDbEngine
+      : 'auto';
+
+  const rawPgPoolMax = Number(process.env.PG_POOL_MAX || 10);
+  const pgPoolMax = Number.isFinite(rawPgPoolMax)
+    ? Math.min(50, Math.max(1, Math.floor(rawPgPoolMax)))
+    : 10;
+
+  const rawPgSslMode = (process.env.PG_SSL_MODE || '').trim().toLowerCase();
+  const pgSslMode: PgSslMode =
+    rawPgSslMode === 'disable' ||
+    rawPgSslMode === 'require' ||
+    rawPgSslMode === 'verify-full'
+      ? rawPgSslMode
+      : 'auto';
+
+  const rawFileStorageDriver = (process.env.FILE_STORAGE_DRIVER || '')
+    .trim()
+    .toLowerCase();
+  const fileStorageDriver: FileStorageDriver =
+    rawFileStorageDriver === 'external' ? 'external' : 'local';
+  const persistentConfirmedEnv =
+    (process.env.PERSISTENT_STORAGE_CONFIRMED || '').trim().toLowerCase() ===
+    'true';
+  const isFileStoragePersistentConfirmed =
+    fileStorageDriver === 'external' || persistentConfirmedEnv;
+
   const port =
     process.env.NGINX_PORT || process.env.NODE_ENV !== 'production'
       ? Number(process.env.DEFAULT_APP_PORT || 3000)
@@ -350,10 +395,16 @@ export function getAppConfig(): AppConfig {
   return {
     port,
     nodeEnv: process.env.NODE_ENV || 'development',
+    databaseUrl,
+    dbEngine,
+    pgPoolMax,
+    pgSslMode,
     dataDir,
     dbPath,
     documentsDir,
     backupsDir,
+    fileStorageDriver,
+    isFileStoragePersistentConfirmed,
     dbSelectionSource,
     isDbFallbackActive: dbSelectionSource === 'temp-fallback',
     sessionCookieName: 'smart_compta_session',
