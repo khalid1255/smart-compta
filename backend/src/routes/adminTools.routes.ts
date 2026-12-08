@@ -2,35 +2,38 @@ import fs from 'node:fs';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
+import { DatabaseBusyError } from '../database/types.ts';
+import { asyncHandler } from '../middleware/asyncHandler.ts';
 import { requireAdmin } from '../middleware/auth.ts';
 import { getAuthStatus } from '../services/auth.service.ts';
 import {
+  assertSqliteBackupMode,
   BackupServiceError,
   createDatabaseBackup,
-  getBackupForDownload,
-  listDatabaseBackups,
+  getBackupForDownloadAsync,
+  listDatabaseBackupsAsync,
   restoreDatabaseBackup,
 } from '../services/backup.service.ts';
 import {
-  exportAuditLogsCsv,
-  exportCashMovementsCsv,
-  exportClientsCsv,
-  exportExpensesCsv,
-  exportInvoicesCsv,
-  exportPaymentsCsv,
-  exportQuotationsCsv,
+  exportAuditLogsCsvAsync,
+  exportCashMovementsCsvAsync,
+  exportClientsCsvAsync,
+  exportExpensesCsvAsync,
+  exportInvoicesCsvAsync,
+  exportPaymentsCsvAsync,
+  exportQuotationsCsvAsync,
 } from '../services/csvExport.service.ts';
 import { getCasablancaToday } from '../services/deadlines.service.ts';
 import {
-  getFinancialSettings,
-  listExpenseCategories,
+  getFinancialSettingsAsync,
+  listExpenseCategoriesAsync,
 } from '../services/financialSettings.service.ts';
 import {
-  getBusinessSettings,
+  getBusinessSettingsAsync,
   SettingsServiceError,
-  updateSecuritySettings,
+  updateSecuritySettingsAsync,
 } from '../services/settings.service.ts';
-import { listReminderSettings } from '../services/taxReminders.service.ts';
+import { listReminderSettingsAsync } from '../services/taxReminders.service.ts';
 
 const securitySettingsSchema = z.object({
   sessionTtlHours: z.coerce
@@ -115,277 +118,365 @@ function handleBackupUploadMiddleware(
   });
 }
 
+function requireSqliteBackupModeMiddleware(
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  try {
+    assertSqliteBackupMode();
+    next();
+  } catch (err) {
+    if (err instanceof BackupServiceError) {
+      res.status(err.statusCode).json({ error: err.message });
+      return;
+    }
+    next(err);
+  }
+}
+
 export function createAdminToolsRouter(): Router {
   const router = Router();
 
   // ================= UNIFIED SETTINGS OVERVIEW & SECURITY =================
-  router.get('/admin/settings/overview', requireAdmin, (req, res) => {
-    if (!req.auth || req.auth.role !== 'ADMIN') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
-
-    const business = getBusinessSettings();
-    const finance = getFinancialSettings();
-    const expenseCategories = listExpenseCategories();
-    const reminders = listReminderSettings();
-    const authStatus = getAuthStatus();
-
-    res.json({
-      business,
-      finance,
-      expenseCategories,
-      reminders,
-      security: {
-        sessionTtlHours: business.sessionTtlHours,
-        envControlled: authStatus.envControlled,
-        adminConfigured: authStatus.adminConfigured,
-        csrfProtectionEnabled: true,
-        cookieMode: 'HttpOnly',
-      },
-    });
-  });
-
-  router.put('/admin/settings/security', requireAdmin, (req, res) => {
-    const parsed = securitySettingsSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error:
-          parsed.error.issues[0]?.message ||
-          'Paramètres de sécurité invalides.',
-      });
-      return;
-    }
-
-    const actor = getAdminActor(req);
-    try {
-      const security = updateSecuritySettings({
-        sessionTtlHours: parsed.data.sessionTtlHours,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ security });
-    } catch (err) {
-      if (err instanceof SettingsServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.get(
+    '/admin/settings/overview',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      if (!req.auth || req.auth.role !== 'ADMIN') {
+        res.status(403).json({ error: 'Accès refusé.' });
         return;
       }
-      res.status(500).json({
-        error: 'Erreur lors de la mise à jour des paramètres de sécurité.',
+
+      const [business, authStatus, finance, expenseCategories, reminders] =
+        await Promise.all([
+          getBusinessSettingsAsync(),
+          getAuthStatus(),
+          getFinancialSettingsAsync(),
+          listExpenseCategoriesAsync(),
+          listReminderSettingsAsync(),
+        ]);
+
+      res.json({
+        business,
+        finance,
+        expenseCategories,
+        reminders,
+        security: {
+          sessionTtlHours: business.sessionTtlHours,
+          envControlled: authStatus.envControlled,
+          adminConfigured: authStatus.adminConfigured,
+          csrfProtectionEnabled: true,
+          cookieMode: 'HttpOnly',
+        },
       });
-    }
-  });
+    })
+  );
+
+  router.put(
+    '/admin/settings/security',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const parsed = securitySettingsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Paramètres de sécurité invalides.',
+        });
+        return;
+      }
+
+      const actor = getAdminActor(req);
+      try {
+        const security = await updateSecuritySettingsAsync({
+          sessionTtlHours: parsed.data.sessionTtlHours,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ security });
+      } catch (err) {
+        if (err instanceof SettingsServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: 'Erreur lors de la mise à jour des paramètres de sécurité.',
+        });
+      }
+    })
+  );
 
   // ================= ADMIN CSV EXPORTS =================
-  router.get('/admin/exports/clients.csv', requireAdmin, (req, res) => {
-    const actor = getAdminActor(req);
-    const statusRaw = String(req.query.status || 'ALL').toUpperCase();
-    const status =
-      statusRaw === 'ACTIVE' ||
-      statusRaw === 'SUSPENDED' ||
-      statusRaw === 'ARCHIVED'
-        ? statusRaw
-        : 'ALL';
+  router.get(
+    '/admin/exports/clients.csv',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const actor = getAdminActor(req);
+      const statusRaw = String(req.query.status || 'ALL').toUpperCase();
+      const status =
+        statusRaw === 'ACTIVE' ||
+        statusRaw === 'SUSPENDED' ||
+        statusRaw === 'ARCHIVED'
+          ? statusRaw
+          : 'ALL';
 
-    const { csv } = exportClientsCsv({
-      status,
-      legalForm:
-        typeof req.query.legalForm === 'string'
-          ? req.query.legalForm
-          : undefined,
-      search:
-        typeof req.query.search === 'string' ? req.query.search : undefined,
-      actorId: actor.id,
-      actorLabel: actor.label,
-      ipAddress: getClientIp(req),
-    });
-    sendCsvResponse(res, 'clients', csv);
-  });
+      const { csv } = await exportClientsCsvAsync({
+        status,
+        legalForm:
+          typeof req.query.legalForm === 'string'
+            ? req.query.legalForm
+            : undefined,
+        search:
+          typeof req.query.search === 'string' ? req.query.search : undefined,
+        actorId: actor.id,
+        actorLabel: actor.label,
+        ipAddress: getClientIp(req),
+      });
+      sendCsvResponse(res, 'clients', csv);
+    })
+  );
 
-  router.get('/admin/exports/quotations.csv', requireAdmin, (req, res) => {
-    const actor = getAdminActor(req);
-    const { csv } = exportQuotationsCsv({
-      companyId: parsePositiveQueryId(req.query.companyId),
-      status:
-        typeof req.query.status === 'string' ? req.query.status : undefined,
-      dateFrom: parseOptionalIsoDate(req.query.dateFrom),
-      dateTo: parseOptionalIsoDate(req.query.dateTo),
-      search:
-        typeof req.query.search === 'string' ? req.query.search : undefined,
-      actorId: actor.id,
-      actorLabel: actor.label,
-      ipAddress: getClientIp(req),
-    });
-    sendCsvResponse(res, 'devis', csv);
-  });
+  router.get(
+    '/admin/exports/quotations.csv',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const actor = getAdminActor(req);
+      const { csv } = await exportQuotationsCsvAsync({
+        companyId: parsePositiveQueryId(req.query.companyId),
+        status:
+          typeof req.query.status === 'string' ? req.query.status : undefined,
+        dateFrom: parseOptionalIsoDate(req.query.dateFrom),
+        dateTo: parseOptionalIsoDate(req.query.dateTo),
+        search:
+          typeof req.query.search === 'string' ? req.query.search : undefined,
+        actorId: actor.id,
+        actorLabel: actor.label,
+        ipAddress: getClientIp(req),
+      });
+      sendCsvResponse(res, 'devis', csv);
+    })
+  );
 
-  router.get('/admin/exports/invoices.csv', requireAdmin, (req, res) => {
-    const actor = getAdminActor(req);
-    const { csv } = exportInvoicesCsv({
-      companyId: parsePositiveQueryId(req.query.companyId),
-      status:
-        typeof req.query.status === 'string' ? req.query.status : undefined,
-      dateFrom: parseOptionalIsoDate(req.query.dateFrom),
-      dateTo: parseOptionalIsoDate(req.query.dateTo),
-      search:
-        typeof req.query.search === 'string' ? req.query.search : undefined,
-      actorId: actor.id,
-      actorLabel: actor.label,
-      ipAddress: getClientIp(req),
-    });
-    sendCsvResponse(res, 'factures', csv);
-  });
+  router.get(
+    '/admin/exports/invoices.csv',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const actor = getAdminActor(req);
+      const { csv } = await exportInvoicesCsvAsync({
+        companyId: parsePositiveQueryId(req.query.companyId),
+        status:
+          typeof req.query.status === 'string' ? req.query.status : undefined,
+        dateFrom: parseOptionalIsoDate(req.query.dateFrom),
+        dateTo: parseOptionalIsoDate(req.query.dateTo),
+        search:
+          typeof req.query.search === 'string' ? req.query.search : undefined,
+        actorId: actor.id,
+        actorLabel: actor.label,
+        ipAddress: getClientIp(req),
+      });
+      sendCsvResponse(res, 'factures', csv);
+    })
+  );
 
-  router.get('/admin/exports/payments.csv', requireAdmin, (req, res) => {
-    const actor = getAdminActor(req);
-    const { csv } = exportPaymentsCsv({
-      companyId: parsePositiveQueryId(req.query.companyId),
-      invoiceId: parsePositiveQueryId(req.query.invoiceId),
-      paymentMethod:
-        typeof req.query.paymentMethod === 'string'
-          ? req.query.paymentMethod
-          : undefined,
-      dateFrom: parseOptionalIsoDate(req.query.dateFrom),
-      dateTo: parseOptionalIsoDate(req.query.dateTo),
-      includeVoided: req.query.includeVoided === 'true',
-      search:
-        typeof req.query.search === 'string' ? req.query.search : undefined,
-      actorId: actor.id,
-      actorLabel: actor.label,
-      ipAddress: getClientIp(req),
-    });
-    sendCsvResponse(res, 'paiements', csv);
-  });
+  router.get(
+    '/admin/exports/payments.csv',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const actor = getAdminActor(req);
+      const { csv } = await exportPaymentsCsvAsync({
+        companyId: parsePositiveQueryId(req.query.companyId),
+        invoiceId: parsePositiveQueryId(req.query.invoiceId),
+        paymentMethod:
+          typeof req.query.paymentMethod === 'string'
+            ? req.query.paymentMethod
+            : undefined,
+        dateFrom: parseOptionalIsoDate(req.query.dateFrom),
+        dateTo: parseOptionalIsoDate(req.query.dateTo),
+        includeVoided: req.query.includeVoided === 'true',
+        search:
+          typeof req.query.search === 'string' ? req.query.search : undefined,
+        actorId: actor.id,
+        actorLabel: actor.label,
+        ipAddress: getClientIp(req),
+      });
+      sendCsvResponse(res, 'paiements', csv);
+    })
+  );
 
-  router.get('/admin/exports/expenses.csv', requireAdmin, (req, res) => {
-    const actor = getAdminActor(req);
-    const { csv } = exportExpensesCsv({
-      categoryId: parsePositiveQueryId(req.query.categoryId),
-      paymentStatus:
-        typeof req.query.paymentStatus === 'string'
-          ? req.query.paymentStatus
-          : undefined,
-      dateFrom: parseOptionalIsoDate(req.query.dateFrom),
-      dateTo: parseOptionalIsoDate(req.query.dateTo),
-      search:
-        typeof req.query.search === 'string' ? req.query.search : undefined,
-      actorId: actor.id,
-      actorLabel: actor.label,
-      ipAddress: getClientIp(req),
-    });
-    sendCsvResponse(res, 'depenses', csv);
-  });
+  router.get(
+    '/admin/exports/expenses.csv',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const actor = getAdminActor(req);
+      const { csv } = await exportExpensesCsvAsync({
+        categoryId: parsePositiveQueryId(req.query.categoryId),
+        paymentStatus:
+          typeof req.query.paymentStatus === 'string'
+            ? req.query.paymentStatus
+            : undefined,
+        dateFrom: parseOptionalIsoDate(req.query.dateFrom),
+        dateTo: parseOptionalIsoDate(req.query.dateTo),
+        search:
+          typeof req.query.search === 'string' ? req.query.search : undefined,
+        actorId: actor.id,
+        actorLabel: actor.label,
+        ipAddress: getClientIp(req),
+      });
+      sendCsvResponse(res, 'depenses', csv);
+    })
+  );
 
-  router.get('/admin/exports/cash-movements.csv', requireAdmin, (req, res) => {
-    const actor = getAdminActor(req);
-    const { csv } = exportCashMovementsCsv({
-      dateFrom: parseOptionalIsoDate(req.query.dateFrom),
-      dateTo: parseOptionalIsoDate(req.query.dateTo),
-      direction:
-        typeof req.query.direction === 'string'
-          ? req.query.direction
-          : undefined,
-      search:
-        typeof req.query.search === 'string' ? req.query.search : undefined,
-      actorId: actor.id,
-      actorLabel: actor.label,
-      ipAddress: getClientIp(req),
-    });
-    sendCsvResponse(res, 'tresorerie', csv);
-  });
+  router.get(
+    '/admin/exports/cash-movements.csv',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const actor = getAdminActor(req);
+      const { csv } = await exportCashMovementsCsvAsync({
+        dateFrom: parseOptionalIsoDate(req.query.dateFrom),
+        dateTo: parseOptionalIsoDate(req.query.dateTo),
+        direction:
+          typeof req.query.direction === 'string'
+            ? req.query.direction
+            : undefined,
+        search:
+          typeof req.query.search === 'string' ? req.query.search : undefined,
+        actorId: actor.id,
+        actorLabel: actor.label,
+        ipAddress: getClientIp(req),
+      });
+      sendCsvResponse(res, 'tresorerie', csv);
+    })
+  );
 
-  router.get('/admin/exports/audit-logs.csv', requireAdmin, (req, res) => {
-    const actor = getAdminActor(req);
-    const { csv } = exportAuditLogsCsv({
-      role: typeof req.query.role === 'string' ? req.query.role : undefined,
-      dateFrom: parseOptionalIsoDate(req.query.dateFrom),
-      dateTo: parseOptionalIsoDate(req.query.dateTo),
-      search:
-        typeof req.query.search === 'string' ? req.query.search : undefined,
-      limit: parsePositiveQueryId(req.query.limit),
-      actorId: actor.id,
-      actorLabel: actor.label,
-      ipAddress: getClientIp(req),
-    });
-    sendCsvResponse(res, 'journal_audit', csv);
-  });
+  router.get(
+    '/admin/exports/audit-logs.csv',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const actor = getAdminActor(req);
+      const { csv } = await exportAuditLogsCsvAsync({
+        role: typeof req.query.role === 'string' ? req.query.role : undefined,
+        dateFrom: parseOptionalIsoDate(req.query.dateFrom),
+        dateTo: parseOptionalIsoDate(req.query.dateTo),
+        search:
+          typeof req.query.search === 'string' ? req.query.search : undefined,
+        limit: parsePositiveQueryId(req.query.limit),
+        actorId: actor.id,
+        actorLabel: actor.label,
+        ipAddress: getClientIp(req),
+      });
+      sendCsvResponse(res, 'journal_audit', csv);
+    })
+  );
 
   // ================= ADMIN DATABASE BACKUPS & RESTORE =================
-  router.get('/admin/backups', requireAdmin, (_req, res) => {
-    try {
-      const data = listDatabaseBackups();
-      res.json(data);
-    } catch (err) {
-      if (err instanceof BackupServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
+  router.get(
+    '/admin/backups',
+    requireAdmin,
+    requireSqliteBackupModeMiddleware,
+    asyncHandler(async (_req, res, next) => {
+      try {
+        const data = await listDatabaseBackupsAsync();
+        res.json(data);
+      } catch (err) {
+        if (err instanceof BackupServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: 'Erreur lors de la récupération des sauvegardes.',
+        });
       }
-      res.status(500).json({
-        error: 'Erreur lors de la récupération des sauvegardes.',
-      });
-    }
-  });
+    })
+  );
 
-  router.post('/admin/backups', requireAdmin, async (req, res) => {
-    const actor = getAdminActor(req);
-    const notes =
-      typeof req.body?.notes === 'string' && req.body.notes.trim()
-        ? req.body.notes.trim().slice(0, 240)
-        : null;
-    try {
-      const backup = await createDatabaseBackup({
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-        kind: 'MANUAL',
-        notes,
-      });
-      res.status(201).json({ backup });
-    } catch (err) {
-      if (err instanceof BackupServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
+  router.post(
+    '/admin/backups',
+    requireAdmin,
+    requireSqliteBackupModeMiddleware,
+    asyncHandler(async (req, res, next) => {
+      const actor = getAdminActor(req);
+      const notes =
+        typeof req.body?.notes === 'string' && req.body.notes.trim()
+          ? req.body.notes.trim().slice(0, 240)
+          : null;
+      try {
+        const backup = await createDatabaseBackup({
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+          kind: 'MANUAL',
+          notes,
+        });
+        res.status(201).json({ backup });
+      } catch (err) {
+        if (err instanceof BackupServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: 'Erreur lors de la création de la sauvegarde.',
+        });
       }
-      res.status(500).json({
-        error: 'Erreur lors de la création de la sauvegarde.',
-      });
-    }
-  });
+    })
+  );
 
-  router.get('/admin/backups/:filename/download', requireAdmin, (req, res) => {
-    const actor = getAdminActor(req);
-    const filename = String(req.params.filename || '');
-    try {
-      const file = getBackupForDownload({
-        filename,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.setHeader('Content-Type', 'application/octet-stream');
-      res.setHeader('Content-Length', String(file.sizeBytes));
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="${file.filename}"`
-      );
-      res.setHeader('Cache-Control', 'private, no-store');
-      fs.createReadStream(file.filePath).pipe(res);
-    } catch (err) {
-      if (err instanceof BackupServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
+  router.get(
+    '/admin/backups/:filename/download',
+    requireAdmin,
+    requireSqliteBackupModeMiddleware,
+    asyncHandler(async (req, res, next) => {
+      const actor = getAdminActor(req);
+      const filename = String(req.params.filename || '');
+      try {
+        const file = await getBackupForDownloadAsync({
+          filename,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Content-Length', String(file.sizeBytes));
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${file.filename}"`
+        );
+        res.setHeader('Cache-Control', 'private, no-store');
+        fs.createReadStream(file.filePath).pipe(res);
+      } catch (err) {
+        if (err instanceof BackupServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: 'Erreur lors du téléchargement de la sauvegarde.',
+        });
       }
-      res.status(500).json({
-        error: 'Erreur lors du téléchargement de la sauvegarde.',
-      });
-    }
-  });
+    })
+  );
 
   router.post(
     '/admin/backups/:filename/restore',
     requireAdmin,
-    async (req, res) => {
+    requireSqliteBackupModeMiddleware,
+    asyncHandler(async (req, res, next) => {
       const parsed = restoreBodySchema.safeParse(req.body || {});
       if (!parsed.success) {
         res.status(400).json({
@@ -412,18 +503,23 @@ export function createAdminToolsRouter(): Router {
           res.status(err.statusCode).json({ error: err.message });
           return;
         }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
         res.status(500).json({
           error: 'Erreur lors de la restauration de la sauvegarde.',
         });
       }
-    }
+    })
   );
 
   router.post(
     '/admin/backups/restore-upload',
     requireAdmin,
+    requireSqliteBackupModeMiddleware,
     handleBackupUploadMiddleware,
-    async (req, res) => {
+    asyncHandler(async (req, res, next) => {
       if (!req.file) {
         res.status(400).json({
           error: 'Veuillez sélectionner un fichier .sqlite à restaurer.',
@@ -452,11 +548,15 @@ export function createAdminToolsRouter(): Router {
           res.status(err.statusCode).json({ error: err.message });
           return;
         }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
         res.status(500).json({
           error: 'Erreur lors de la restauration depuis le fichier importé.',
         });
       }
-    }
+    })
   );
 
   return router;

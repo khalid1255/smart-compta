@@ -1,11 +1,14 @@
 import crypto from 'node:crypto';
 import { getAppConfig } from '../config/env.ts';
-import { getDb } from '../database/connection.ts';
+import { getAsyncDb, getDb } from '../database/connection.ts';
 import { LEGAL_DOCUMENT_CATEGORIES } from '../database/migrations/010_legal_dossier_google_drive.ts';
-import { recordAuditLog } from './audit.service.ts';
+import { isUniqueConstraintError, sqlLowerLike } from '../database/sqlHelpers.ts';
+import type { DbQueryable } from '../database/types.ts';
+import { recordAuditLog, recordAuditLogAsync } from './audit.service.ts';
 import { validateAndInspectUpload } from './documents.service.ts';
 import {
   getGoogleDriveStatus,
+  getGoogleDriveStatusAsync,
   getValidDriveAccessToken,
   LegalDriveError,
 } from './googleDriveAuth.service.ts';
@@ -245,7 +248,10 @@ const defaultGoogleDriveApiTransport: GoogleDriveApiTransport = {
       id: f.id,
       name: String(f.name || params.name),
       mimeType: String(f.mimeType || params.mimeType),
-      size: f.size !== undefined && f.size !== null ? Number(f.size) : params.buffer.length,
+      size:
+        f.size !== undefined && f.size !== null
+          ? Number(f.size)
+          : params.buffer.length,
       md5Checksum: typeof f.md5Checksum === 'string' ? f.md5Checksum : null,
       modifiedTime: typeof f.modifiedTime === 'string' ? f.modifiedTime : null,
       parents: Array.isArray(f.parents) ? f.parents.map(String) : [safeParent],
@@ -409,41 +415,48 @@ interface CompanyMatchCandidate {
   aliasesNorm: string[];
 }
 
-function buildCompanyCandidates(): CompanyMatchCandidate[] {
-  const db = getDb();
-  const companies = db
-    .prepare(
-      `SELECT id, company_name FROM companies WHERE is_archived = 0 ORDER BY id ASC`
-    )
-    .all() as Array<{ id: number; company_name: string }>;
-
-  const aliasesRows = db
-    .prepare(`SELECT company_id, alias_text FROM company_legal_aliases`)
-    .all() as Array<{ company_id: number; alias_text: string }>;
-
+function mapCompanyCandidates(
+  companies: Array<{ id: number; company_name: string }>,
+  aliasesRows: Array<{ company_id: number; alias_text: string }>
+): CompanyMatchCandidate[] {
   const aliasesByCompany = new Map<number, string[]>();
   for (const row of aliasesRows) {
     const norm = normalizeMatchString(row.alias_text);
     if (norm.length < 3) continue;
-    const list = aliasesByCompany.get(row.company_id) || [];
+    const companyId = Number(row.company_id);
+    const list = aliasesByCompany.get(companyId) || [];
     list.push(norm);
-    aliasesByCompany.set(row.company_id, list);
+    aliasesByCompany.set(companyId, list);
   }
 
   return companies
     .map((c) => {
+      const id = Number(c.id);
       const fullNorm = normalizeMatchString(c.company_name);
       const coreNorm = stripLegalForms(fullNorm);
       return {
-        id: c.id,
+        id,
         companyName: c.company_name,
         fullNorm,
         coreNorm,
         distinctiveTokens: extractDistinctiveTokens(coreNorm),
-        aliasesNorm: aliasesByCompany.get(c.id) || [],
+        aliasesNorm: aliasesByCompany.get(id) || [],
       };
     })
     .filter((c) => c.fullNorm.length >= 2);
+}
+
+async function buildCompanyCandidatesAsync(
+  db: DbQueryable
+): Promise<CompanyMatchCandidate[]> {
+  const companies = await db.queryAll<{ id: number; company_name: string }>(
+    `SELECT id, company_name FROM companies WHERE is_archived = 0 ORDER BY id ASC`
+  );
+  const aliasesRows = await db.queryAll<{
+    company_id: number;
+    alias_text: string;
+  }>(`SELECT company_id, alias_text FROM company_legal_aliases`);
+  return mapCompanyCandidates(companies, aliasesRows);
 }
 
 interface MatchOutcome {
@@ -523,8 +536,6 @@ function matchAgainstText(
   }
 
   if (hits.length === 0) {
-    // Check if a shared distinctive company token (e.g. "HORIZON" shared by
-    // "HORIZON CONSEIL SARL" and "HORIZON INVEST SA") hits >= 2 companies -> AMBIGUOUS
     const inputTokens = new Set(
       norm
         .split(' ')
@@ -588,15 +599,16 @@ function matchAgainstText(
     };
   }
 
-  // Multiple companies matched: check if one is an exact/stricter full superset of all others
-  // e.g. "ATLAS IMPORT SARL" matches "atlas import" while "ATLAS" only matched a prefix token
   const sorted = [...hits].sort((a, b) => b.specificity - a.specificity);
   const top = sorted[0];
   const othersNotSubsumed = sorted
     .slice(1)
     .filter((other) => !containsTokenPhrase(top.phrase, other.phrase));
 
-  if (othersNotSubsumed.length === 0 && top.phrase.length > sorted[1].phrase.length) {
+  if (
+    othersNotSubsumed.length === 0 &&
+    top.phrase.length > sorted[1].phrase.length
+  ) {
     return {
       companyId: top.companyId,
       matchStatus: 'MATCHED',
@@ -611,7 +623,6 @@ function matchAgainstText(
     };
   }
 
-  // Ambiguous match -> require manual Admin review
   return {
     companyId: null,
     matchStatus: 'AMBIGUOUS',
@@ -679,9 +690,7 @@ export function detectLegalCategory(
 export function assertValidLegalCategory(
   category: string
 ): LegalDocumentCategory {
-  if (
-    (LEGAL_DOCUMENT_CATEGORIES as readonly string[]).includes(category)
-  ) {
+  if ((LEGAL_DOCUMENT_CATEGORIES as readonly string[]).includes(category)) {
     return category as LegalDocumentCategory;
   }
   throw new LegalDriveError(
@@ -758,13 +767,16 @@ export interface ClientLegalDocumentDto {
 
 function mapClientLegalDocRow(row: any): ClientLegalDocumentDto {
   return {
-    id: row.id,
-    companyId: row.company_id,
+    id: Number(row.id),
+    companyId: Number(row.company_id),
     title: row.title,
     filename: row.drive_name,
     legalCategory: row.legal_category as LegalDocumentCategory,
     mimeType: row.mime_type,
-    fileSize: row.file_size ?? null,
+    fileSize:
+      row.file_size !== null && row.file_size !== undefined
+        ? Number(row.file_size)
+        : null,
     modifiedAt: row.drive_modified_time ?? row.last_synced_at ?? null,
     lastSyncedAt: row.last_synced_at,
     createdAt: row.created_at,
@@ -785,8 +797,11 @@ function mapLegalDocRow(row: any): LegalDocumentDto {
     }
   }
   return {
-    id: row.id,
-    companyId: row.company_id ?? null,
+    id: Number(row.id),
+    companyId:
+      row.company_id !== null && row.company_id !== undefined
+        ? Number(row.company_id)
+        : null,
     companyName: row.company_name ?? null,
     companyIf: row.if_number ?? null,
     driveFileId: row.drive_file_id,
@@ -796,7 +811,10 @@ function mapLegalDocRow(row: any): LegalDocumentDto {
     title: row.title,
     legalCategory: row.legal_category as LegalDocumentCategory,
     mimeType: row.mime_type,
-    fileSize: row.file_size ?? null,
+    fileSize:
+      row.file_size !== null && row.file_size !== undefined
+        ? Number(row.file_size)
+        : null,
     driveModifiedTime: row.drive_modified_time ?? null,
     driveWebViewLink:
       typeof row.drive_web_view_link === 'string' &&
@@ -807,14 +825,83 @@ function mapLegalDocRow(row: any): LegalDocumentDto {
     matchConfidence: row.match_confidence,
     matchedCompanyRaw: row.matched_company_raw ?? null,
     candidateCompanyIds: candidates,
-    visibleToClient: row.visible_to_client === 1,
+    visibleToClient: Number(row.visible_to_client) === 1,
     adminNotes: row.admin_notes ?? null,
-    isDeletedOnDrive: row.is_deleted_on_drive === 1,
-    isArchived: row.is_archived === 1,
+    isDeletedOnDrive: Number(row.is_deleted_on_drive) === 1,
+    isArchived: Number(row.is_archived) === 1,
     lastSyncedAt: row.last_synced_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+function mapSyncRunRow(r: any): LegalSyncRunDto {
+  return {
+    id: Number(r.id),
+    triggeredByLabel: r.triggered_by_label,
+    rootFolderId: r.root_folder_id,
+    filesScanned: Number(r.files_scanned ?? 0),
+    matchedCount: Number(r.matched_count ?? 0),
+    ambiguousCount: Number(r.ambiguous_count ?? 0),
+    unmatchedCount: Number(r.unmatched_count ?? 0),
+    missingCount: Number(r.missing_count ?? 0),
+    status: r.status,
+    errorMessage: r.error_message ?? null,
+    startedAt: r.started_at,
+    finishedAt: r.finished_at ?? null,
+  };
+}
+
+function groupLegalDocsByCategory(documents: LegalDocumentDto[]): {
+  groupedByCategory: Record<LegalDocumentCategory, LegalDocumentDto[]>;
+  byCategory: Record<LegalDocumentCategory, number>;
+} {
+  const groupedByCategory = {} as Record<
+    LegalDocumentCategory,
+    LegalDocumentDto[]
+  >;
+  const byCategory = {} as Record<LegalDocumentCategory, number>;
+  for (const cat of LEGAL_DOCUMENT_CATEGORIES) {
+    groupedByCategory[cat] = [];
+    byCategory[cat] = 0;
+  }
+  for (const doc of documents) {
+    const cat = (LEGAL_DOCUMENT_CATEGORIES as readonly string[]).includes(
+      doc.legalCategory
+    )
+      ? doc.legalCategory
+      : 'Autres documents juridiques';
+    groupedByCategory[cat].push(doc);
+    byCategory[cat] += 1;
+  }
+  return { groupedByCategory, byCategory };
+}
+
+function groupClientLegalDocsByCategory(
+  documents: ClientLegalDocumentDto[]
+): {
+  groupedByCategory: Record<LegalDocumentCategory, ClientLegalDocumentDto[]>;
+  byCategory: Record<LegalDocumentCategory, number>;
+} {
+  const groupedByCategory = {} as Record<
+    LegalDocumentCategory,
+    ClientLegalDocumentDto[]
+  >;
+  const byCategory = {} as Record<LegalDocumentCategory, number>;
+  for (const cat of LEGAL_DOCUMENT_CATEGORIES) {
+    groupedByCategory[cat] = [];
+    byCategory[cat] = 0;
+  }
+  for (const doc of documents) {
+    const cat = (LEGAL_DOCUMENT_CATEGORIES as readonly string[]).includes(
+      doc.legalCategory
+    )
+      ? doc.legalCategory
+      : 'Autres documents juridiques';
+    groupedByCategory[cat].push(doc);
+    byCategory[cat] += 1;
+  }
+  return { groupedByCategory, byCategory };
 }
 
 // ================= CONFIG & SYNC =================
@@ -829,10 +916,9 @@ export async function saveGoogleDriveFolderConfig(params: {
     params.rootFolderId,
     'du dossier Google Drive'
   );
-  const db = getDb();
 
   let folderName: string | null = null;
-  const status = getGoogleDriveStatus();
+  const status = await getGoogleDriveStatusAsync();
   if (status.connected) {
     const accessToken = await getValidDriveAccessToken();
     const meta = await activeDriveTransport.getFolderMetadata(
@@ -842,17 +928,19 @@ export async function saveGoogleDriveFolderConfig(params: {
     folderName = meta.name;
   }
 
-  db.prepare(
+  const db = await getAsyncDb();
+  await db.execute(
     `INSERT INTO google_drive_connections (
        id, root_folder_id, root_folder_name, status, updated_at
-     ) VALUES (1, ?, ?, 'DISCONNECTED', datetime('now'))
+     ) VALUES (1, ?, ?, 'DISCONNECTED', CURRENT_TIMESTAMP)
      ON CONFLICT(id) DO UPDATE SET
        root_folder_id = excluded.root_folder_id,
        root_folder_name = COALESCE(excluded.root_folder_name, google_drive_connections.root_folder_name),
-       updated_at = datetime('now')`
-  ).run(safeId, folderName);
+       updated_at = CURRENT_TIMESTAMP`,
+    [safeId, folderName]
+  );
 
-  recordAuditLog({
+  await recordAuditLogAsync({
     actorRole: 'ADMIN',
     actorId: params.actorId,
     actorLabel: params.actorLabel,
@@ -866,11 +954,10 @@ export async function saveGoogleDriveFolderConfig(params: {
   return { rootFolderId: safeId, rootFolderName: folderName };
 }
 
-function getEffectiveRootFolderId(): string {
-  const db = getDb();
-  const row = db
-    .prepare('SELECT root_folder_id FROM google_drive_connections WHERE id = 1')
-    .get() as { root_folder_id: string | null } | undefined;
+async function getEffectiveRootFolderIdAsync(db: DbQueryable): Promise<string> {
+  const row = await db.queryOne<{ root_folder_id: string | null }>(
+    'SELECT root_folder_id FROM google_drive_connections WHERE id = 1'
+  );
   const folderId =
     row?.root_folder_id || getAppConfig().googleDriveLegalRootFolderId;
   if (!folderId) {
@@ -944,17 +1031,23 @@ export async function syncLegalDossierFromDrive(params: {
   unmatchedCount: number;
   missingCount: number;
 }> {
-  const rootFolderId = getEffectiveRootFolderId();
+  const db = await getAsyncDb();
+  const rootFolderId = await getEffectiveRootFolderIdAsync(db);
   const accessToken = await getValidDriveAccessToken();
-  const db = getDb();
 
-  const runInsert = db
-    .prepare(
-      `INSERT INTO legal_sync_runs (triggered_by_admin_id, triggered_by_label, root_folder_id, status)
-       VALUES (?, ?, ?, 'RUNNING')`
-    )
-    .run(params.actorId, params.actorLabel, rootFolderId);
-  const runId = Number(runInsert.lastInsertRowid);
+  const runInsert = await db.execute(
+    `INSERT INTO legal_sync_runs (triggered_by_admin_id, triggered_by_label, root_folder_id, status)
+     VALUES (?, ?, ?, 'RUNNING')
+     RETURNING id`,
+    [params.actorId, params.actorLabel, rootFolderId]
+  );
+  const runId = runInsert.lastInsertId;
+  if (!runId) {
+    throw new LegalDriveError(
+      'Impossible de démarrer le journal de synchronisation Google Drive.',
+      500
+    );
+  }
 
   try {
     const folderMeta = await activeDriveTransport.getFolderMetadata(
@@ -965,21 +1058,19 @@ export async function syncLegalDossierFromDrive(params: {
       accessToken,
       rootFolderId
     );
-    const candidates = buildCompanyCandidates();
+    const candidates = await buildCompanyCandidatesAsync(db);
 
-    const existingRows = db
-      .prepare(
-        `SELECT id, drive_file_id, company_id, legal_category, match_status, title
-         FROM legal_documents`
-      )
-      .all() as Array<{
+    const existingRows = await db.queryAll<{
       id: number;
       drive_file_id: string;
       company_id: number | null;
       legal_category: string;
       match_status: string;
       title: string;
-    }>;
+    }>(
+      `SELECT id, drive_file_id, company_id, legal_category, match_status, title
+       FROM legal_documents`
+    );
     const existingByDriveId = new Map(
       existingRows.map((r) => [r.drive_file_id, r])
     );
@@ -989,14 +1080,13 @@ export async function syncLegalDossierFromDrive(params: {
     let ambiguousCount = 0;
     let unmatchedCount = 0;
 
-    db.transaction(() => {
+    await db.transaction(async (tx) => {
       for (const entry of scannedFiles) {
         const { file, subfolderNames, immediateFolderName } = entry;
         seenDriveIds.add(file.id);
 
         const existing = existingByDriveId.get(file.id);
 
-        // Identify company from subfolder chain first, then filename
         let match: MatchOutcome = {
           companyId: null,
           matchStatus: 'UNMATCHED',
@@ -1021,19 +1111,24 @@ export async function syncLegalDossierFromDrive(params: {
         }
 
         const detectedCategory = detectLegalCategory(file.name, subfolderNames);
-        const displayTitle = file.name.replace(/\.[^/.]+$/, '').trim() || file.name;
+        const displayTitle =
+          file.name.replace(/\.[^/.]+$/, '').trim() || file.name;
 
         if (existing) {
           const preserveManual = existing.match_status === 'MANUAL';
           const nextCompanyId = preserveManual
-            ? existing.company_id
+            ? existing.company_id !== null && existing.company_id !== undefined
+              ? Number(existing.company_id)
+              : null
             : match.companyId;
-          const nextMatchStatus = preserveManual
-            ? 'MANUAL'
-            : match.matchStatus;
+          const nextMatchStatus = preserveManual ? 'MANUAL' : match.matchStatus;
           const nextCategory = preserveManual
             ? existing.legal_category
             : detectedCategory;
+          const nextTitle = preserveManual ? existing.title : displayTitle;
+          const nextConfidence = preserveManual
+            ? 'MANUAL'
+            : match.matchConfidence;
 
           if (nextMatchStatus === 'MATCHED' || nextMatchStatus === 'MANUAL') {
             matchedCount++;
@@ -1043,13 +1138,13 @@ export async function syncLegalDossierFromDrive(params: {
             unmatchedCount++;
           }
 
-          db.prepare(
+          await tx.execute(
             `UPDATE legal_documents
              SET company_id = ?,
                  drive_parent_id = ?,
                  drive_subfolder_name = ?,
                  drive_name = ?,
-                 title = CASE WHEN ? = 'MANUAL' THEN title ELSE ? END,
+                 title = ?,
                  legal_category = ?,
                  mime_type = ?,
                  file_size = ?,
@@ -1057,68 +1152,68 @@ export async function syncLegalDossierFromDrive(params: {
                  drive_modified_time = ?,
                  drive_web_view_link = ?,
                  match_status = ?,
-                 match_confidence = CASE WHEN ? = 'MANUAL' THEN 'MANUAL' ELSE ? END,
+                 match_confidence = ?,
                  matched_company_raw = ?,
                  candidate_company_ids_json = ?,
                  is_deleted_on_drive = 0,
-                 last_synced_at = datetime('now'),
-                 updated_at = datetime('now')
-             WHERE id = ?`
-          ).run(
-            nextCompanyId,
-            file.parents[0] || rootFolderId,
-            subfolderNames.join(' / ') || immediateFolderName,
-            file.name,
-            existing.match_status,
-            displayTitle,
-            nextCategory,
-            file.mimeType,
-            file.size,
-            file.md5Checksum,
-            file.modifiedTime,
-            file.webViewLink,
-            nextMatchStatus,
-            existing.match_status,
-            match.matchConfidence,
-            match.matchedCompanyRaw,
-            match.candidateCompanyIds.length > 0
-              ? JSON.stringify(match.candidateCompanyIds)
-              : null,
-            existing.id
+                 last_synced_at = CURRENT_TIMESTAMP,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`,
+            [
+              nextCompanyId,
+              file.parents[0] || rootFolderId,
+              subfolderNames.join(' / ') || immediateFolderName,
+              file.name,
+              nextTitle,
+              nextCategory,
+              file.mimeType,
+              file.size,
+              file.md5Checksum,
+              file.modifiedTime,
+              file.webViewLink,
+              nextMatchStatus,
+              nextConfidence,
+              match.matchedCompanyRaw,
+              match.candidateCompanyIds.length > 0
+                ? JSON.stringify(match.candidateCompanyIds)
+                : null,
+              Number(existing.id),
+            ]
           );
         } else {
           if (match.matchStatus === 'MATCHED') matchedCount++;
           else if (match.matchStatus === 'AMBIGUOUS') ambiguousCount++;
           else unmatchedCount++;
 
-          // Rule #6: visible_to_client ALWAYS defaults to 0 (never auto-exposed to clients)
-          db.prepare(
+          // visible_to_client ALWAYS defaults to 0 (never auto-exposed to clients)
+          await tx.execute(
             `INSERT INTO legal_documents (
                company_id, drive_file_id, drive_parent_id, drive_subfolder_name,
                drive_name, title, legal_category, mime_type, file_size,
                drive_md5_checksum, drive_modified_time, drive_web_view_link,
                match_status, match_confidence, matched_company_raw,
                candidate_company_ids_json, visible_to_client, last_synced_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'))`
-          ).run(
-            match.companyId,
-            file.id,
-            file.parents[0] || rootFolderId,
-            subfolderNames.join(' / ') || immediateFolderName,
-            file.name,
-            displayTitle,
-            detectedCategory,
-            file.mimeType,
-            file.size,
-            file.md5Checksum,
-            file.modifiedTime,
-            file.webViewLink,
-            match.matchStatus,
-            match.matchConfidence,
-            match.matchedCompanyRaw,
-            match.candidateCompanyIds.length > 0
-              ? JSON.stringify(match.candidateCompanyIds)
-              : null
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP)`,
+            [
+              match.companyId,
+              file.id,
+              file.parents[0] || rootFolderId,
+              subfolderNames.join(' / ') || immediateFolderName,
+              file.name,
+              displayTitle,
+              detectedCategory,
+              file.mimeType,
+              file.size,
+              file.md5Checksum,
+              file.modifiedTime,
+              file.webViewLink,
+              match.matchStatus,
+              match.matchConfidence,
+              match.matchedCompanyRaw,
+              match.candidateCompanyIds.length > 0
+                ? JSON.stringify(match.candidateCompanyIds)
+                : null,
+            ]
           );
         }
       }
@@ -1127,28 +1222,28 @@ export async function syncLegalDossierFromDrive(params: {
       let missing = 0;
       for (const existing of existingRows) {
         if (!seenDriveIds.has(existing.drive_file_id)) {
-          const upd = db
-            .prepare(
-              `UPDATE legal_documents
-               SET is_deleted_on_drive = 1, updated_at = datetime('now')
-               WHERE id = ? AND is_deleted_on_drive = 0`
-            )
-            .run(existing.id);
-          if (upd.changes > 0) missing++;
+          const upd = await tx.execute(
+            `UPDATE legal_documents
+             SET is_deleted_on_drive = 1, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND is_deleted_on_drive = 0`,
+            [Number(existing.id)]
+          );
+          if (upd.rowCount > 0) missing++;
         }
       }
 
-      db.prepare(
+      await tx.execute(
         `UPDATE google_drive_connections
          SET root_folder_name = ?,
-             last_sync_at = datetime('now'),
+             last_sync_at = CURRENT_TIMESTAMP,
              last_sync_status = 'SUCCESS',
              last_sync_error = NULL,
-             updated_at = datetime('now')
-         WHERE id = 1`
-      ).run(folderMeta.name);
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = 1`,
+        [folderMeta.name]
+      );
 
-      db.prepare(
+      await tx.execute(
         `UPDATE legal_sync_runs
          SET files_scanned = ?,
              matched_count = ?,
@@ -1156,23 +1251,26 @@ export async function syncLegalDossierFromDrive(params: {
              unmatched_count = ?,
              missing_count = ?,
              status = 'SUCCESS',
-             finished_at = datetime('now')
-         WHERE id = ?`
-      ).run(
-        scannedFiles.length,
-        matchedCount,
-        ambiguousCount,
-        unmatchedCount,
-        missing,
-        runId
+             finished_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [
+          scannedFiles.length,
+          matchedCount,
+          ambiguousCount,
+          unmatchedCount,
+          missing,
+          runId,
+        ]
       );
-    })();
+    });
 
-    const runRow = db
-      .prepare('SELECT * FROM legal_sync_runs WHERE id = ?')
-      .get(runId) as any;
+    const runRow = await db.queryOne<any>(
+      'SELECT * FROM legal_sync_runs WHERE id = ?',
+      [runId]
+    );
+    const run = mapSyncRunRow(runRow);
 
-    recordAuditLog({
+    await recordAuditLogAsync({
       actorRole: 'ADMIN',
       actorId: params.actorId,
       actorLabel: params.actorLabel,
@@ -1184,59 +1282,47 @@ export async function syncLegalDossierFromDrive(params: {
         matchedCount,
         ambiguousCount,
         unmatchedCount,
-        missingCount: runRow.missing_count,
+        missingCount: run.missingCount,
       },
       ipAddress: params.ipAddress,
     });
 
     return {
-      run: {
-        id: runRow.id,
-        triggeredByLabel: runRow.triggered_by_label,
-        rootFolderId: runRow.root_folder_id,
-        filesScanned: runRow.files_scanned,
-        matchedCount: runRow.matched_count,
-        ambiguousCount: runRow.ambiguous_count,
-        unmatchedCount: runRow.unmatched_count,
-        missingCount: runRow.missing_count,
-        status: runRow.status,
-        errorMessage: runRow.error_message,
-        startedAt: runRow.started_at,
-        finishedAt: runRow.finished_at,
-      },
-      filesScanned: runRow.files_scanned,
-      matchedCount: runRow.matched_count,
-      ambiguousCount: runRow.ambiguous_count,
-      unmatchedCount: runRow.unmatched_count,
-      missingCount: runRow.missing_count,
+      run,
+      filesScanned: run.filesScanned,
+      matchedCount: run.matchedCount,
+      ambiguousCount: run.ambiguousCount,
+      unmatchedCount: run.unmatchedCount,
+      missingCount: run.missingCount,
     };
   } catch (err) {
     const errMsg =
       err instanceof Error
         ? err.message
         : 'Erreur lors de la synchronisation Google Drive.';
-    db.prepare(
-      `UPDATE legal_sync_runs
-       SET status = 'FAILED', error_message = ?, finished_at = datetime('now')
-       WHERE id = ?`
-    ).run(errMsg, runId);
-    db.prepare(
-      `UPDATE google_drive_connections
-       SET last_sync_at = datetime('now'), last_sync_status = 'FAILED', last_sync_error = ?, updated_at = datetime('now')
-       WHERE id = 1`
-    ).run(errMsg);
+    try {
+      await db.execute(
+        `UPDATE legal_sync_runs
+         SET status = 'FAILED', error_message = ?, finished_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [errMsg, runId]
+      );
+      await db.execute(
+        `UPDATE google_drive_connections
+         SET last_sync_at = CURRENT_TIMESTAMP, last_sync_status = 'FAILED', last_sync_error = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id = 1`,
+        [errMsg]
+      );
+    } catch {
+      // Preserve primary error (e.g. DatabaseBusyError)
+    }
     throw err;
   }
 }
 
 // ================= ADMIN LEGAL DOSSIER CRUD =================
 
-export function getCompanyLegalDossier(params: {
-  companyId: number;
-  category?: string;
-  search?: string;
-  includeArchived?: boolean;
-}): {
+export interface CompanyLegalDossierResult {
   company: {
     id: number;
     companyName: string;
@@ -1252,7 +1338,14 @@ export function getCompanyLegalDossier(params: {
     total: number;
     byCategory: Record<LegalDocumentCategory, number>;
   };
-} {
+}
+
+export function getCompanyLegalDossier(params: {
+  companyId: number;
+  category?: string;
+  search?: string;
+  includeArchived?: boolean;
+}): CompanyLegalDossierResult {
   const db = getDb();
   const company = db
     .prepare(
@@ -1290,7 +1383,7 @@ export function getCompanyLegalDossier(params: {
   if (search) {
     const p = `%${search}%`;
     where.push(
-      `(ld.title LIKE ? OR ld.drive_name LIKE ? OR COALESCE(ld.admin_notes, '') LIKE ?)`
+      `(${sqlLowerLike('ld.title')} OR ${sqlLowerLike('ld.drive_name')} OR ${sqlLowerLike("COALESCE(ld.admin_notes, '')")})`
     );
     sqlParams.push(p, p, p);
   }
@@ -1306,25 +1399,8 @@ export function getCompanyLegalDossier(params: {
     .all(...sqlParams) as any[];
 
   const documents = rows.map(mapLegalDocRow);
-
-  const groupedByCategory = {} as Record<
-    LegalDocumentCategory,
-    LegalDocumentDto[]
-  >;
-  const byCategory = {} as Record<LegalDocumentCategory, number>;
-  for (const cat of LEGAL_DOCUMENT_CATEGORIES) {
-    groupedByCategory[cat] = [];
-    byCategory[cat] = 0;
-  }
-  for (const doc of documents) {
-    const cat = (LEGAL_DOCUMENT_CATEGORIES as readonly string[]).includes(
-      doc.legalCategory
-    )
-      ? doc.legalCategory
-      : 'Autres documents juridiques';
-    groupedByCategory[cat].push(doc);
-    byCategory[cat] += 1;
-  }
+  const { groupedByCategory, byCategory } =
+    groupLegalDocsByCategory(documents);
 
   const aliasRows = db
     .prepare(
@@ -1342,7 +1418,7 @@ export function getCompanyLegalDossier(params: {
 
   return {
     company: {
-      id: company.id,
+      id: Number(company.id),
       companyName: company.company_name,
       ifNumber: company.if_number,
       rcNumber: company.rc_number,
@@ -1352,8 +1428,8 @@ export function getCompanyLegalDossier(params: {
     documents,
     groupedByCategory,
     aliases: aliasRows.map((a) => ({
-      id: a.id,
-      companyId: a.company_id,
+      id: Number(a.id),
+      companyId: Number(a.company_id),
       aliasText: a.alias_text,
       createdAt: a.created_at,
     })),
@@ -1364,11 +1440,102 @@ export function getCompanyLegalDossier(params: {
   };
 }
 
-export function getClientLegalDossier(params: {
+export async function getCompanyLegalDossierAsync(params: {
   companyId: number;
   category?: string;
   search?: string;
-}): {
+  includeArchived?: boolean;
+}): Promise<CompanyLegalDossierResult> {
+  const db = await getAsyncDb();
+  const company = await db.queryOne<{
+    id: number;
+    company_name: string;
+    if_number: string;
+    rc_number: string | null;
+    ice_number: string | null;
+  }>(
+    `SELECT id, company_name, if_number, rc_number, ice_number FROM companies WHERE id = ?`,
+    [params.companyId]
+  );
+
+  if (!company) {
+    throw new LegalDriveError('Entreprise introuvable.', 404);
+  }
+
+  const where: string[] = [
+    'ld.company_id = ?',
+    'ld.is_deleted_on_drive = 0',
+    "ld.match_status IN ('MATCHED', 'MANUAL')",
+  ];
+  const sqlParams: Array<string | number> = [params.companyId];
+
+  if (!params.includeArchived) {
+    where.push('ld.is_archived = 0');
+  }
+  if (params.category && params.category !== 'ALL') {
+    where.push('ld.legal_category = ?');
+    sqlParams.push(assertValidLegalCategory(params.category));
+  }
+  const search = params.search?.trim();
+  if (search) {
+    const p = `%${search}%`;
+    where.push(
+      `(${sqlLowerLike('ld.title')} OR ${sqlLowerLike('ld.drive_name')} OR ${sqlLowerLike("COALESCE(ld.admin_notes, '')")})`
+    );
+    sqlParams.push(p, p, p);
+  }
+
+  const rows = await db.queryAll<any>(
+    `SELECT ld.*, c.company_name, c.if_number
+     FROM legal_documents ld
+     LEFT JOIN companies c ON c.id = ld.company_id
+     WHERE ${where.join(' AND ')}
+     ORDER BY ld.legal_category ASC, ld.updated_at DESC, ld.id DESC`,
+    sqlParams
+  );
+
+  const documents = rows.map(mapLegalDocRow);
+  const { groupedByCategory, byCategory } =
+    groupLegalDocsByCategory(documents);
+
+  const aliasRows = await db.queryAll<{
+    id: number;
+    company_id: number;
+    alias_text: string;
+    created_at: string;
+  }>(
+    `SELECT id, company_id, alias_text, created_at
+     FROM company_legal_aliases
+     WHERE company_id = ?
+     ORDER BY alias_text ASC`,
+    [params.companyId]
+  );
+
+  return {
+    company: {
+      id: Number(company.id),
+      companyName: company.company_name,
+      ifNumber: company.if_number,
+      rcNumber: company.rc_number,
+      iceNumber: company.ice_number,
+    },
+    categories: LEGAL_DOCUMENT_CATEGORIES,
+    documents,
+    groupedByCategory,
+    aliases: aliasRows.map((a) => ({
+      id: Number(a.id),
+      companyId: Number(a.company_id),
+      aliasText: a.alias_text,
+      createdAt: a.created_at,
+    })),
+    stats: {
+      total: documents.length,
+      byCategory,
+    },
+  };
+}
+
+export interface ClientLegalDossierResult {
   categories: readonly LegalDocumentCategory[];
   documents: ClientLegalDocumentDto[];
   groupedByCategory: Record<LegalDocumentCategory, ClientLegalDocumentDto[]>;
@@ -1376,7 +1543,13 @@ export function getClientLegalDossier(params: {
     total: number;
     byCategory: Record<LegalDocumentCategory, number>;
   };
-} {
+}
+
+export function getClientLegalDossier(params: {
+  companyId: number;
+  category?: string;
+  search?: string;
+}): ClientLegalDossierResult {
   if (!Number.isInteger(params.companyId) || params.companyId <= 0) {
     throw new LegalDriveError('Identifiant entreprise invalide.', 400);
   }
@@ -1407,7 +1580,9 @@ export function getClientLegalDossier(params: {
   const search = params.search?.trim();
   if (search) {
     const p = `%${search}%`;
-    where.push(`(ld.title LIKE ? OR ld.drive_name LIKE ?)`);
+    where.push(
+      `(${sqlLowerLike('ld.title')} OR ${sqlLowerLike('ld.drive_name')})`
+    );
     sqlParams.push(p, p);
   }
 
@@ -1423,25 +1598,8 @@ export function getClientLegalDossier(params: {
     .all(...sqlParams) as any[];
 
   const documents = rows.map(mapClientLegalDocRow);
-
-  const groupedByCategory = {} as Record<
-    LegalDocumentCategory,
-    ClientLegalDocumentDto[]
-  >;
-  const byCategory = {} as Record<LegalDocumentCategory, number>;
-  for (const cat of LEGAL_DOCUMENT_CATEGORIES) {
-    groupedByCategory[cat] = [];
-    byCategory[cat] = 0;
-  }
-  for (const doc of documents) {
-    const cat = (LEGAL_DOCUMENT_CATEGORIES as readonly string[]).includes(
-      doc.legalCategory
-    )
-      ? doc.legalCategory
-      : 'Autres documents juridiques';
-    groupedByCategory[cat].push(doc);
-    byCategory[cat] += 1;
-  }
+  const { groupedByCategory, byCategory } =
+    groupClientLegalDocsByCategory(documents);
 
   return {
     categories: LEGAL_DOCUMENT_CATEGORIES,
@@ -1454,12 +1612,72 @@ export function getClientLegalDossier(params: {
   };
 }
 
-export function listUnmatchedAndAllLegalDocuments(params: {
-  matchStatus?: string;
+export async function getClientLegalDossierAsync(params: {
+  companyId: number;
   category?: string;
-  companyId?: number;
   search?: string;
-}): {
+}): Promise<ClientLegalDossierResult> {
+  if (!Number.isInteger(params.companyId) || params.companyId <= 0) {
+    throw new LegalDriveError('Identifiant entreprise invalide.', 400);
+  }
+
+  const db = await getAsyncDb();
+  const company = await db.queryOne<{ id: number }>(
+    `SELECT id FROM companies WHERE id = ? AND status = 'ACTIVE' AND is_archived = 0`,
+    [params.companyId]
+  );
+
+  if (!company) {
+    throw new LegalDriveError('Entreprise introuvable.', 404);
+  }
+
+  const where: string[] = [
+    'ld.company_id = ?',
+    'ld.is_deleted_on_drive = 0',
+    'ld.is_archived = 0',
+    "ld.match_status IN ('MATCHED', 'MANUAL')",
+  ];
+  const sqlParams: Array<string | number> = [Number(company.id)];
+
+  if (params.category && params.category !== 'ALL') {
+    where.push('ld.legal_category = ?');
+    sqlParams.push(assertValidLegalCategory(params.category));
+  }
+  const search = params.search?.trim();
+  if (search) {
+    const p = `%${search}%`;
+    where.push(
+      `(${sqlLowerLike('ld.title')} OR ${sqlLowerLike('ld.drive_name')})`
+    );
+    sqlParams.push(p, p);
+  }
+
+  const rows = await db.queryAll<any>(
+    `SELECT ld.id, ld.company_id, ld.title, ld.drive_name, ld.legal_category,
+            ld.mime_type, ld.file_size, ld.drive_modified_time,
+            ld.last_synced_at, ld.created_at, ld.updated_at
+     FROM legal_documents ld
+     WHERE ${where.join(' AND ')}
+     ORDER BY ld.legal_category ASC, ld.updated_at DESC, ld.id DESC`,
+    sqlParams
+  );
+
+  const documents = rows.map(mapClientLegalDocRow);
+  const { groupedByCategory, byCategory } =
+    groupClientLegalDocsByCategory(documents);
+
+  return {
+    categories: LEGAL_DOCUMENT_CATEGORIES,
+    documents,
+    groupedByCategory,
+    stats: {
+      total: documents.length,
+      byCategory,
+    },
+  };
+}
+
+export interface LegalDocumentsListResult {
   items: LegalDocumentDto[];
   counts: {
     total: number;
@@ -1468,7 +1686,14 @@ export function listUnmatchedAndAllLegalDocuments(params: {
     unmatched: number;
   };
   recentRuns: LegalSyncRunDto[];
-} {
+}
+
+export function listUnmatchedAndAllLegalDocuments(params: {
+  matchStatus?: string;
+  category?: string;
+  companyId?: number;
+  search?: string;
+}): LegalDocumentsListResult {
   const db = getDb();
   const where: string[] = ['ld.is_deleted_on_drive = 0', 'ld.is_archived = 0'];
   const sqlParams: Array<string | number> = [];
@@ -1499,7 +1724,7 @@ export function listUnmatchedAndAllLegalDocuments(params: {
   if (search) {
     const p = `%${search}%`;
     where.push(
-      `(ld.title LIKE ? OR ld.drive_name LIKE ? OR COALESCE(c.company_name, '') LIKE ? OR COALESCE(ld.drive_subfolder_name, '') LIKE ?)`
+      `(${sqlLowerLike('ld.title')} OR ${sqlLowerLike('ld.drive_name')} OR ${sqlLowerLike("COALESCE(c.company_name, '')")} OR ${sqlLowerLike("COALESCE(ld.drive_subfolder_name, '')")})`
     );
     sqlParams.push(p, p, p, p);
   }
@@ -1549,20 +1774,94 @@ export function listUnmatchedAndAllLegalDocuments(params: {
       ambiguous: countsRow.ambiguous ?? 0,
       unmatched: countsRow.unmatched ?? 0,
     },
-    recentRuns: runs.map((r) => ({
-      id: r.id,
-      triggeredByLabel: r.triggered_by_label,
-      rootFolderId: r.root_folder_id,
-      filesScanned: r.files_scanned,
-      matchedCount: r.matched_count,
-      ambiguousCount: r.ambiguous_count,
-      unmatchedCount: r.unmatched_count,
-      missingCount: r.missing_count,
-      status: r.status,
-      errorMessage: r.error_message,
-      startedAt: r.started_at,
-      finishedAt: r.finished_at,
-    })),
+    recentRuns: runs.map(mapSyncRunRow),
+  };
+}
+
+export async function listUnmatchedAndAllLegalDocumentsAsync(params: {
+  matchStatus?: string;
+  category?: string;
+  companyId?: number;
+  search?: string;
+}): Promise<LegalDocumentsListResult> {
+  const db = await getAsyncDb();
+  const where: string[] = ['ld.is_deleted_on_drive = 0', 'ld.is_archived = 0'];
+  const sqlParams: Array<string | number> = [];
+
+  if (
+    params.matchStatus &&
+    ['MATCHED', 'AMBIGUOUS', 'UNMATCHED', 'MANUAL'].includes(
+      params.matchStatus
+    )
+  ) {
+    where.push('ld.match_status = ?');
+    sqlParams.push(params.matchStatus);
+  } else if (params.matchStatus === 'NEEDS_REVIEW') {
+    where.push(`ld.match_status IN ('AMBIGUOUS', 'UNMATCHED')`);
+  }
+
+  if (params.category && params.category !== 'ALL') {
+    where.push('ld.legal_category = ?');
+    sqlParams.push(assertValidLegalCategory(params.category));
+  }
+
+  if (params.companyId) {
+    where.push('ld.company_id = ?');
+    sqlParams.push(params.companyId);
+  }
+
+  const search = params.search?.trim();
+  if (search) {
+    const p = `%${search}%`;
+    where.push(
+      `(${sqlLowerLike('ld.title')} OR ${sqlLowerLike('ld.drive_name')} OR ${sqlLowerLike("COALESCE(c.company_name, '')")} OR ${sqlLowerLike("COALESCE(ld.drive_subfolder_name, '')")})`
+    );
+    sqlParams.push(p, p, p, p);
+  }
+
+  const rows = await db.queryAll<any>(
+    `SELECT ld.*, c.company_name, c.if_number
+     FROM legal_documents ld
+     LEFT JOIN companies c ON c.id = ld.company_id
+     WHERE ${where.join(' AND ')}
+     ORDER BY
+       CASE ld.match_status
+         WHEN 'AMBIGUOUS' THEN 0
+         WHEN 'UNMATCHED' THEN 1
+         ELSE 2
+       END,
+       ld.updated_at DESC, ld.id DESC`,
+    sqlParams
+  );
+
+  const countsRow = await db.queryOne<{
+    total: number;
+    matched: number | null;
+    ambiguous: number | null;
+    unmatched: number | null;
+  }>(
+    `SELECT
+       COUNT(*) as total,
+       SUM(CASE WHEN match_status IN ('MATCHED', 'MANUAL') THEN 1 ELSE 0 END) as matched,
+       SUM(CASE WHEN match_status = 'AMBIGUOUS' THEN 1 ELSE 0 END) as ambiguous,
+       SUM(CASE WHEN match_status = 'UNMATCHED' THEN 1 ELSE 0 END) as unmatched
+     FROM legal_documents
+     WHERE is_deleted_on_drive = 0 AND is_archived = 0`
+  );
+
+  const runs = await db.queryAll<any>(
+    `SELECT * FROM legal_sync_runs ORDER BY id DESC LIMIT 10`
+  );
+
+  return {
+    items: rows.map(mapLegalDocRow),
+    counts: {
+      total: Number(countsRow?.total ?? 0),
+      matched: Number(countsRow?.matched ?? 0),
+      ambiguous: Number(countsRow?.ambiguous ?? 0),
+      unmatched: Number(countsRow?.unmatched ?? 0),
+    },
+    recentRuns: runs.map(mapSyncRunRow),
   };
 }
 
@@ -1622,7 +1921,9 @@ export function updateLegalDocumentAssignment(params: {
         : 0
       : existing.is_archived;
 
-  // Rule #6: visible_to_client remains 0 (Admin-only phase)
+  const nextMatchStatus = nextCompanyId !== null ? 'MANUAL' : 'UNMATCHED';
+  const nextMatchConfidence = nextCompanyId !== null ? 'MANUAL' : 'NONE';
+
   db.prepare(
     `UPDATE legal_documents
      SET company_id = ?,
@@ -1630,9 +1931,9 @@ export function updateLegalDocumentAssignment(params: {
          title = ?,
          admin_notes = ?,
          is_archived = ?,
-         match_status = CASE WHEN ? IS NOT NULL THEN 'MANUAL' ELSE 'UNMATCHED' END,
-         match_confidence = CASE WHEN ? IS NOT NULL THEN 'MANUAL' ELSE 'NONE' END,
-         updated_at = datetime('now')
+         match_status = ?,
+         match_confidence = ?,
+         updated_at = CURRENT_TIMESTAMP
      WHERE id = ?`
   ).run(
     nextCompanyId,
@@ -1640,8 +1941,8 @@ export function updateLegalDocumentAssignment(params: {
     nextTitle,
     nextNotes,
     nextArchived,
-    nextCompanyId,
-    nextCompanyId,
+    nextMatchStatus,
+    nextMatchConfidence,
     params.documentId
   );
 
@@ -1672,6 +1973,120 @@ export function updateLegalDocumentAssignment(params: {
   return mapLegalDocRow(updated);
 }
 
+export async function updateLegalDocumentAssignmentAsync(params: {
+  documentId: number;
+  companyId?: number | null;
+  legalCategory?: string;
+  title?: string;
+  adminNotes?: string | null;
+  isArchived?: boolean;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<LegalDocumentDto> {
+  const db = await getAsyncDb();
+  const existing = await db.queryOne<any>(
+    'SELECT * FROM legal_documents WHERE id = ?',
+    [params.documentId]
+  );
+  if (!existing) {
+    throw new LegalDriveError('Document juridique introuvable.', 404);
+  }
+
+  let nextCompanyId: number | null =
+    existing.company_id !== null && existing.company_id !== undefined
+      ? Number(existing.company_id)
+      : null;
+
+  if (params.companyId !== undefined) {
+    if (params.companyId === null) {
+      nextCompanyId = null;
+    } else {
+      const comp = await db.queryOne<{ id: number }>(
+        'SELECT id FROM companies WHERE id = ?',
+        [params.companyId]
+      );
+      if (!comp) {
+        throw new LegalDriveError('Entreprise cible introuvable.', 404);
+      }
+      nextCompanyId = Number(comp.id);
+    }
+  }
+
+  const nextCategory =
+    params.legalCategory !== undefined
+      ? assertValidLegalCategory(params.legalCategory)
+      : (existing.legal_category as LegalDocumentCategory);
+
+  const nextTitle =
+    params.title !== undefined && params.title.trim().length >= 2
+      ? params.title.trim()
+      : existing.title;
+
+  const nextNotes =
+    params.adminNotes !== undefined
+      ? params.adminNotes?.trim() || null
+      : existing.admin_notes;
+
+  const nextArchived =
+    params.isArchived !== undefined
+      ? params.isArchived
+        ? 1
+        : 0
+      : Number(existing.is_archived);
+
+  const nextMatchStatus = nextCompanyId !== null ? 'MANUAL' : 'UNMATCHED';
+  const nextMatchConfidence = nextCompanyId !== null ? 'MANUAL' : 'NONE';
+
+  await db.execute(
+    `UPDATE legal_documents
+     SET company_id = ?,
+         legal_category = ?,
+         title = ?,
+         admin_notes = ?,
+         is_archived = ?,
+         match_status = ?,
+         match_confidence = ?,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = ?`,
+    [
+      nextCompanyId,
+      nextCategory,
+      nextTitle,
+      nextNotes,
+      nextArchived,
+      nextMatchStatus,
+      nextMatchConfidence,
+      params.documentId,
+    ]
+  );
+
+  await recordAuditLogAsync({
+    actorRole: 'ADMIN',
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    action: 'LEGAL_DOC_ASSIGN',
+    targetType: 'legal_document',
+    targetId: params.documentId,
+    details: {
+      companyId: nextCompanyId,
+      legalCategory: nextCategory,
+      isArchived: nextArchived === 1,
+    },
+    ipAddress: params.ipAddress,
+  });
+
+  const updated = await db.queryOne<any>(
+    `SELECT ld.*, c.company_name, c.if_number
+     FROM legal_documents ld
+     LEFT JOIN companies c ON c.id = ld.company_id
+     WHERE ld.id = ?`,
+    [params.documentId]
+  );
+
+  return mapLegalDocRow(updated);
+}
+
 export async function uploadCompanyLegalDocumentToDrive(params: {
   companyId: number;
   title: string;
@@ -1683,19 +2098,22 @@ export async function uploadCompanyLegalDocumentToDrive(params: {
   actorLabel: string;
   ipAddress: string | null;
 }): Promise<LegalDocumentDto> {
-  const db = getDb();
-  const company = db
-    .prepare('SELECT id, company_name, if_number FROM companies WHERE id = ?')
-    .get(params.companyId) as
-    | { id: number; company_name: string; if_number: string }
-    | undefined;
+  const db = await getAsyncDb();
+  const company = await db.queryOne<{
+    id: number;
+    company_name: string;
+    if_number: string;
+  }>('SELECT id, company_name, if_number FROM companies WHERE id = ?', [
+    params.companyId,
+  ]);
   if (!company) {
     throw new LegalDriveError('Entreprise cible introuvable.', 404);
   }
+  const companyId = Number(company.id);
 
   const category = assertValidLegalCategory(params.legalCategory);
   const inspected = validateAndInspectUpload(params.file);
-  const rootFolderId = getEffectiveRootFolderId();
+  const rootFolderId = await getEffectiveRootFolderIdAsync(db);
   const accessToken = await getValidDriveAccessToken();
 
   let targetParentId = rootFolderId;
@@ -1740,18 +2158,17 @@ export async function uploadCompanyLegalDocumentToDrive(params: {
     parentId: targetParentId,
   });
 
-  const info = db
-    .prepare(
-      `INSERT INTO legal_documents (
-         company_id, drive_file_id, drive_parent_id, drive_subfolder_name,
-         drive_name, title, legal_category, mime_type, file_size,
-         drive_md5_checksum, drive_modified_time, drive_web_view_link,
-         match_status, match_confidence, matched_company_raw,
-         visible_to_client, admin_notes, uploaded_by_admin_id, last_synced_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', 'MANUAL', ?, 0, ?, ?, datetime('now'))`
-    )
-    .run(
-      company.id,
+  const info = await db.execute(
+    `INSERT INTO legal_documents (
+       company_id, drive_file_id, drive_parent_id, drive_subfolder_name,
+       drive_name, title, legal_category, mime_type, file_size,
+       drive_md5_checksum, drive_modified_time, drive_web_view_link,
+       match_status, match_confidence, matched_company_raw,
+       visible_to_client, admin_notes, uploaded_by_admin_id, last_synced_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', 'MANUAL', ?, 0, ?, ?, CURRENT_TIMESTAMP)
+     RETURNING id`,
+    [
+      companyId,
       uploaded.id,
       uploaded.parents[0] || targetParentId,
       subfolderName,
@@ -1765,12 +2182,19 @@ export async function uploadCompanyLegalDocumentToDrive(params: {
       uploaded.webViewLink,
       company.company_name,
       params.adminNotes?.trim() || null,
-      params.actorId
+      params.actorId,
+    ]
+  );
+
+  const insertedId = info.lastInsertId;
+  if (!insertedId) {
+    throw new LegalDriveError(
+      'Impossible de sauvegarder les métadonnées du document juridique.',
+      500
     );
+  }
 
-  const insertedId = Number(info.lastInsertRowid);
-
-  recordAuditLog({
+  await recordAuditLogAsync({
     actorRole: 'ADMIN',
     actorId: params.actorId,
     actorLabel: params.actorLabel,
@@ -1778,7 +2202,7 @@ export async function uploadCompanyLegalDocumentToDrive(params: {
     targetType: 'legal_document',
     targetId: insertedId,
     details: {
-      companyId: company.id,
+      companyId,
       companyName: company.company_name,
       legalCategory: category,
       driveFileId: uploaded.id,
@@ -1787,14 +2211,13 @@ export async function uploadCompanyLegalDocumentToDrive(params: {
     ipAddress: params.ipAddress,
   });
 
-  const row = db
-    .prepare(
-      `SELECT ld.*, c.company_name, c.if_number
-       FROM legal_documents ld
-       LEFT JOIN companies c ON c.id = ld.company_id
-       WHERE ld.id = ?`
-    )
-    .get(insertedId) as any;
+  const row = await db.queryOne<any>(
+    `SELECT ld.*, c.company_name, c.if_number
+     FROM legal_documents ld
+     LEFT JOIN companies c ON c.id = ld.company_id
+     WHERE ld.id = ?`,
+    [insertedId]
+  );
 
   return mapLegalDocRow(row);
 }
@@ -1812,38 +2235,40 @@ export async function downloadLegalDocumentFromDrive(params: {
   filename: string;
 }> {
   const actorRole = params.actorRole === 'CLIENT' ? 'CLIENT' : 'ADMIN';
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT id, company_id, drive_file_id, drive_name, title, mime_type,
-              match_status, is_deleted_on_drive, is_archived
-       FROM legal_documents WHERE id = ?`
-    )
-    .get(params.documentId) as
-    | {
-        id: number;
-        company_id: number | null;
-        drive_file_id: string;
-        drive_name: string;
-        title: string;
-        mime_type: string;
-        match_status: string;
-        is_deleted_on_drive: number;
-        is_archived: number;
-      }
-    | undefined;
+  const db = await getAsyncDb();
+  const row = await db.queryOne<{
+    id: number;
+    company_id: number | null;
+    drive_file_id: string;
+    drive_name: string;
+    title: string;
+    mime_type: string;
+    match_status: string;
+    is_deleted_on_drive: number;
+    is_archived: number;
+  }>(
+    `SELECT id, company_id, drive_file_id, drive_name, title, mime_type,
+            match_status, is_deleted_on_drive, is_archived
+     FROM legal_documents WHERE id = ?`,
+    [params.documentId]
+  );
 
   if (
     !row ||
-    row.is_deleted_on_drive === 1 ||
-    (actorRole === 'CLIENT' && row.is_archived === 1)
+    Number(row.is_deleted_on_drive) === 1 ||
+    (actorRole === 'CLIENT' && Number(row.is_archived) === 1)
   ) {
     throw new LegalDriveError('Document juridique introuvable.', 404);
   }
 
+  const rowCompanyId =
+    row.company_id !== null && row.company_id !== undefined
+      ? Number(row.company_id)
+      : null;
+
   if (
     params.requiredCompanyId !== undefined &&
-    (row.company_id !== params.requiredCompanyId ||
+    (rowCompanyId !== params.requiredCompanyId ||
       (actorRole === 'CLIENT' &&
         row.match_status !== 'MATCHED' &&
         row.match_status !== 'MANUAL'))
@@ -1864,14 +2289,14 @@ export async function downloadLegalDocumentFromDrive(params: {
     ? `${row.drive_name.replace(/\.[^/.]+$/, '')}.pdf`
     : row.drive_name;
 
-  recordAuditLog({
+  await recordAuditLogAsync({
     actorRole,
     actorId: params.actorId,
     actorLabel: params.actorLabel,
     action: 'LEGAL_DOC_DOWNLOAD',
     targetType: 'legal_document',
-    targetId: row.id,
-    details: { companyId: row.company_id, driveFileId: row.drive_file_id },
+    targetId: Number(row.id),
+    details: { companyId: rowCompanyId, driveFileId: row.drive_file_id },
     ipAddress: params.ipAddress,
   });
 
@@ -1932,13 +2357,87 @@ export function addCompanyLegalAlias(params: {
       .get(id) as any;
 
     return {
-      id: row.id,
-      companyId: row.company_id,
+      id: Number(row.id),
+      companyId: Number(row.company_id),
       aliasText: row.alias_text,
       createdAt: row.created_at,
     };
-  } catch (err: any) {
-    if (String(err?.message || '').includes('UNIQUE')) {
+  } catch (err: unknown) {
+    if (isUniqueConstraintError(err)) {
+      throw new LegalDriveError(
+        'Cet alias existe déjà pour cette entreprise.',
+        409
+      );
+    }
+    throw err;
+  }
+}
+
+export async function addCompanyLegalAliasAsync(params: {
+  companyId: number;
+  aliasText: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<CompanyLegalAliasDto> {
+  const db = await getAsyncDb();
+  const comp = await db.queryOne<{ id: number }>(
+    'SELECT id FROM companies WHERE id = ?',
+    [params.companyId]
+  );
+  if (!comp) {
+    throw new LegalDriveError('Entreprise introuvable.', 404);
+  }
+
+  const clean = params.aliasText.trim();
+  if (clean.length < 3 || clean.length > 120) {
+    throw new LegalDriveError(
+      "L'alias Drive doit contenir entre 3 et 120 caractères.",
+      400
+    );
+  }
+
+  try {
+    const res = await db.execute(
+      `INSERT INTO company_legal_aliases (company_id, alias_text, created_by_admin_id)
+       VALUES (?, ?, ?)
+       RETURNING id`,
+      [params.companyId, clean, params.actorId]
+    );
+    const id = res.lastInsertId;
+    if (!id) {
+      throw new LegalDriveError("Impossible d'enregistrer l'alias Drive.", 500);
+    }
+
+    await recordAuditLogAsync({
+      actorRole: 'ADMIN',
+      actorId: params.actorId,
+      actorLabel: params.actorLabel,
+      action: 'LEGAL_ALIAS_CREATE',
+      targetType: 'company',
+      targetId: params.companyId,
+      details: { aliasText: clean },
+      ipAddress: params.ipAddress,
+    });
+
+    const row = await db.queryOne<{
+      id: number;
+      company_id: number;
+      alias_text: string;
+      created_at: string;
+    }>(
+      'SELECT id, company_id, alias_text, created_at FROM company_legal_aliases WHERE id = ?',
+      [id]
+    );
+
+    return {
+      id: Number(row!.id),
+      companyId: Number(row!.company_id),
+      aliasText: row!.alias_text,
+      createdAt: row!.created_at,
+    };
+  } catch (err: unknown) {
+    if (isUniqueConstraintError(err)) {
       throw new LegalDriveError(
         'Cet alias existe déjà pour cette entreprise.',
         409
@@ -1967,6 +2466,35 @@ export function deleteCompanyLegalAlias(params: {
   }
 
   recordAuditLog({
+    actorRole: 'ADMIN',
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    action: 'LEGAL_ALIAS_DELETE',
+    targetType: 'company',
+    targetId: params.companyId,
+    details: { aliasId: params.aliasId },
+    ipAddress: params.ipAddress,
+  });
+}
+
+export async function deleteCompanyLegalAliasAsync(params: {
+  companyId: number;
+  aliasId: number;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<void> {
+  const db = await getAsyncDb();
+  const info = await db.execute(
+    'DELETE FROM company_legal_aliases WHERE id = ? AND company_id = ?',
+    [params.aliasId, params.companyId]
+  );
+
+  if (info.rowCount === 0) {
+    throw new LegalDriveError('Alias introuvable.', 404);
+  }
+
+  await recordAuditLogAsync({
     actorRole: 'ADMIN',
     actorId: params.actorId,
     actorLabel: params.actorLabel,

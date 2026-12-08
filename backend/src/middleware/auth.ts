@@ -32,20 +32,24 @@ export function extractSessionToken(req: Request): string | null {
   return null;
 }
 
-export function attachAuthSession(
+export async function attachAuthSession(
   req: Request,
   _res: Response,
   next: NextFunction
-): void {
-  const rawToken = extractSessionToken(req);
-  if (rawToken) {
-    const identity = verifySessionToken(rawToken);
-    if (identity) {
-      req.auth = identity;
-      req.sessionToken = rawToken;
+): Promise<void> {
+  try {
+    const rawToken = extractSessionToken(req);
+    if (rawToken) {
+      const identity = await verifySessionToken(rawToken);
+      if (identity) {
+        req.auth = identity;
+        req.sessionToken = rawToken;
+      }
     }
+    next();
+  } catch (err) {
+    next(err);
   }
-  next();
 }
 
 export function requireAuth(

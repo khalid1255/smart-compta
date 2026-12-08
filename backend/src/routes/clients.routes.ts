@@ -1,16 +1,18 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
+import { DatabaseBusyError } from '../database/types.ts';
+import { asyncHandler } from '../middleware/asyncHandler.ts';
 import { requireAdmin } from '../middleware/auth.ts';
 import {
-  archiveCompany,
+  archiveCompanyAsync,
   ClientServiceError,
-  createCompany,
-  deleteCompanySafely,
-  getCompanyDetails,
-  listCompanies,
-  resetCompanyAccessCode,
-  setCompanyStatus,
-  updateCompany,
+  createCompanyAsync,
+  deleteCompanySafelyAsync,
+  getCompanyDetailsAsync,
+  listCompaniesAsync,
+  resetCompanyAccessCodeAsync,
+  setCompanyStatusAsync,
+  updateCompanyAsync,
 } from '../services/clients.service.ts';
 
 const upsertCompanySchema = z.object({
@@ -119,240 +121,288 @@ export function createClientsRouter(): Router {
 
   router.use('/admin/clients', requireAdmin);
 
-  router.get('/admin/clients', (req, res) => {
-    const statusParam = String(req.query.status || 'ALL').toUpperCase();
-    const validStatus =
-      statusParam === 'ACTIVE' ||
-      statusParam === 'SUSPENDED' ||
-      statusParam === 'ARCHIVED'
-        ? statusParam
-        : 'ALL';
+  router.get(
+    '/admin/clients',
+    asyncHandler(async (req, res) => {
+      const statusParam = String(req.query.status || 'ALL').toUpperCase();
+      const validStatus =
+        statusParam === 'ACTIVE' ||
+        statusParam === 'SUSPENDED' ||
+        statusParam === 'ARCHIVED'
+          ? statusParam
+          : 'ALL';
 
-    const result = listCompanies({
-      search: typeof req.query.search === 'string' ? req.query.search : undefined,
-      status: validStatus,
-      legalForm:
-        typeof req.query.legalForm === 'string' ? req.query.legalForm : undefined,
-      page: Number(req.query.page || 1),
-      pageSize: Number(req.query.pageSize || 10),
-    });
-
-    res.json(result);
-  });
-
-  router.post('/admin/clients', async (req, res) => {
-    const parsed = upsertCompanySchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Données entreprise invalides.',
+      const result = await listCompaniesAsync({
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        status: validStatus,
+        legalForm:
+          typeof req.query.legalForm === 'string' ? req.query.legalForm : undefined,
+        page: Number(req.query.page || 1),
+        pageSize: Number(req.query.pageSize || 10),
       });
-      return;
-    }
 
-    const actor = getActor(req);
-    try {
-      const result = await createCompany({
-        input: parsed.data,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.status(201).json(result);
-    } catch (err) {
-      if (err instanceof ClientServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
-      }
-      res.status(500).json({
-        error: "Erreur serveur lors de la création de l'entreprise.",
-      });
-    }
-  });
-
-  router.get('/admin/clients/:id', (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant entreprise invalide.' });
-      return;
-    }
-
-    const details = getCompanyDetails(id);
-    if (!details) {
-      res.status(404).json({ error: 'Entreprise introuvable.' });
-      return;
-    }
-
-    res.json(details);
-  });
-
-  router.put('/admin/clients/:id', (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant entreprise invalide.' });
-      return;
-    }
-
-    const parsed = upsertCompanySchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Données entreprise invalides.',
-      });
-      return;
-    }
-
-    const actor = getActor(req);
-    try {
-      const company = updateCompany({
-        companyId: id,
-        input: parsed.data,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ company });
-    } catch (err) {
-      if (err instanceof ClientServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
-      }
-      res.status(500).json({
-        error: "Erreur serveur lors de la mise à jour de l'entreprise.",
-      });
-    }
-  });
-
-  router.patch('/admin/clients/:id/status', (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant entreprise invalide.' });
-      return;
-    }
-
-    const parsed = statusSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Statut invalide.' });
-      return;
-    }
-
-    const actor = getActor(req);
-    try {
-      const company = setCompanyStatus({
-        companyId: id,
-        status: parsed.data.status,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ company });
-    } catch (err) {
-      if (err instanceof ClientServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
-      }
-      res.status(500).json({
-        error: 'Erreur serveur lors du changement de statut.',
-      });
-    }
-  });
-
-  router.post('/admin/clients/:id/reset-access-code', async (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant entreprise invalide.' });
-      return;
-    }
-
-    const parsed = resetCodeSchema.safeParse(req.body || {});
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || "Code d'accès invalide.",
-      });
-      return;
-    }
-
-    const actor = getActor(req);
-    try {
-      const result = await resetCompanyAccessCode({
-        companyId: id,
-        customAccessCode: parsed.data.customAccessCode,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
       res.json(result);
-    } catch (err) {
-      if (err instanceof ClientServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+    })
+  );
+
+  router.post(
+    '/admin/clients',
+    asyncHandler(async (req, res, next) => {
+      const parsed = upsertCompanySchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Données entreprise invalides.',
+        });
         return;
       }
-      res.status(500).json({
-        error: "Erreur serveur lors de la réinitialisation du code d'accès.",
-      });
-    }
-  });
 
-  router.post('/admin/clients/:id/archive', (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant entreprise invalide.' });
-      return;
-    }
+      const actor = getActor(req);
+      try {
+        const result = await createCompanyAsync({
+          input: parsed.data,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.status(201).json(result);
+      } catch (err) {
+        if (err instanceof ClientServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: "Erreur serveur lors de la création de l'entreprise.",
+        });
+      }
+    })
+  );
 
-    const actor = getActor(req);
-    try {
-      const company = archiveCompany({
-        companyId: id,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ company });
-    } catch (err) {
-      if (err instanceof ClientServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.get(
+    '/admin/clients/:id',
+    asyncHandler(async (req, res) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant entreprise invalide.' });
         return;
       }
-      res.status(500).json({
-        error: "Erreur serveur lors de l'archivage.",
-      });
-    }
-  });
 
-  router.delete('/admin/clients/:id', (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant entreprise invalide.' });
-      return;
-    }
-
-    const parsed = deleteSchema.safeParse(req.body || {});
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Confirmation requise.',
-      });
-      return;
-    }
-
-    const actor = getActor(req);
-    try {
-      deleteCompanySafely({
-        companyId: id,
-        confirmIfNumber: parsed.data.confirmIfNumber,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ ok: true });
-    } catch (err) {
-      if (err instanceof ClientServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+      const details = await getCompanyDetailsAsync(id);
+      if (!details) {
+        res.status(404).json({ error: 'Entreprise introuvable.' });
         return;
       }
-      res.status(500).json({
-        error: "Erreur serveur lors de la suppression de l'entreprise.",
-      });
-    }
-  });
+
+      res.json(details);
+    })
+  );
+
+  router.put(
+    '/admin/clients/:id',
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant entreprise invalide.' });
+        return;
+      }
+
+      const parsed = upsertCompanySchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Données entreprise invalides.',
+        });
+        return;
+      }
+
+      const actor = getActor(req);
+      try {
+        const company = await updateCompanyAsync({
+          companyId: id,
+          input: parsed.data,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ company });
+      } catch (err) {
+        if (err instanceof ClientServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: "Erreur serveur lors de la mise à jour de l'entreprise.",
+        });
+      }
+    })
+  );
+
+  router.patch(
+    '/admin/clients/:id/status',
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant entreprise invalide.' });
+        return;
+      }
+
+      const parsed = statusSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Statut invalide.' });
+        return;
+      }
+
+      const actor = getActor(req);
+      try {
+        const company = await setCompanyStatusAsync({
+          companyId: id,
+          status: parsed.data.status,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ company });
+      } catch (err) {
+        if (err instanceof ClientServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: 'Erreur serveur lors du changement de statut.',
+        });
+      }
+    })
+  );
+
+  router.post(
+    '/admin/clients/:id/reset-access-code',
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant entreprise invalide.' });
+        return;
+      }
+
+      const parsed = resetCodeSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || "Code d'accès invalide.",
+        });
+        return;
+      }
+
+      const actor = getActor(req);
+      try {
+        const result = await resetCompanyAccessCodeAsync({
+          companyId: id,
+          customAccessCode: parsed.data.customAccessCode,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json(result);
+      } catch (err) {
+        if (err instanceof ClientServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: "Erreur serveur lors de la réinitialisation du code d'accès.",
+        });
+      }
+    })
+  );
+
+  router.post(
+    '/admin/clients/:id/archive',
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant entreprise invalide.' });
+        return;
+      }
+
+      const actor = getActor(req);
+      try {
+        const company = await archiveCompanyAsync({
+          companyId: id,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ company });
+      } catch (err) {
+        if (err instanceof ClientServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: "Erreur serveur lors de l'archivage.",
+        });
+      }
+    })
+  );
+
+  router.delete(
+    '/admin/clients/:id',
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant entreprise invalide.' });
+        return;
+      }
+
+      const parsed = deleteSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Confirmation requise.',
+        });
+        return;
+      }
+
+      const actor = getActor(req);
+      try {
+        await deleteCompanySafelyAsync({
+          companyId: id,
+          confirmIfNumber: parsed.data.confirmIfNumber,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof ClientServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: "Erreur serveur lors de la suppression de l'entreprise.",
+        });
+      }
+    })
+  );
 
   return router;
 }

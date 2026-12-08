@@ -1,25 +1,28 @@
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
+import { isUniqueConstraintError } from '../database/sqlHelpers.ts';
+import { DatabaseBusyError } from '../database/types.ts';
+import { asyncHandler } from '../middleware/asyncHandler.ts';
 import { requireAdmin, requireClient } from '../middleware/auth.ts';
 import type { PricingMode } from '../services/catalog.service.ts';
 import { generateQuotationPdfBuffer } from '../services/pdf.service.ts';
 import {
-  changeQuotationStatus,
-  createQuotation,
-  decideClientQuotation,
-  deleteDraftQuotation,
-  duplicateQuotation,
-  getAdminQuotationById,
-  getClientQuotationById,
-  listAdminQuotations,
-  listClientQuotations,
+  changeQuotationStatusAsync,
+  createQuotationAsync,
+  decideClientQuotationAsync,
+  deleteDraftQuotationAsync,
+  duplicateQuotationAsync,
+  getAdminQuotationByIdAsync,
+  getClientQuotationByIdAsync,
+  listAdminQuotationsAsync,
+  listClientQuotationsAsync,
   QuotationServiceError,
-  updateQuotation,
+  updateQuotationAsync,
   type QuotationStatus,
 } from '../services/quotations.service.ts';
-import { getBusinessSettings } from '../services/settings.service.ts';
+import { getBusinessSettingsAsync } from '../services/settings.service.ts';
 import { FinanceServiceError } from '../services/financialSettings.service.ts';
-import { convertQuotationToInvoice } from '../services/invoices.service.ts';
+import { convertQuotationToInvoiceAsync } from '../services/invoices.service.ts';
 
 const QUOTATION_STATUS_ENUM = z.enum([
   'Brouillon',
@@ -134,6 +137,26 @@ function parseId(raw: string | string[]): number | null {
   return Number.isSafeInteger(num) && num > 0 ? num : null;
 }
 
+function sendQuotationError(
+  res: Response,
+  next: NextFunction,
+  err: unknown,
+  fallbackMsg: string
+): void {
+  if (
+    err instanceof QuotationServiceError ||
+    err instanceof FinanceServiceError
+  ) {
+    res.status(err.statusCode).json({ error: err.message });
+    return;
+  }
+  if (err instanceof DatabaseBusyError) {
+    next(err);
+    return;
+  }
+  res.status(500).json({ error: fallbackMsg });
+}
+
 function sendPdfBuffer(
   res: Response,
   pdfBuffer: Buffer,
@@ -163,197 +186,229 @@ export function createQuotationsRouter(): Router {
   });
 
   // ================= ADMIN QUOTATION ROUTES =================
-  router.get('/admin/quotations', requireAdmin, (req, res) => {
-    const companyIdParam = Number(req.query.companyId || 0);
-    const result = listAdminQuotations({
-      companyId:
-        Number.isFinite(companyIdParam) && companyIdParam > 0
-          ? companyIdParam
-          : undefined,
-      status:
-        typeof req.query.status === 'string' ? req.query.status : undefined,
-      dateFrom:
-        typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
-      dateTo:
-        typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
-      search:
-        typeof req.query.search === 'string' ? req.query.search : undefined,
-      page: Number(req.query.page || 1),
-      pageSize: Number(req.query.pageSize || 15),
-    });
-    res.json(result);
-  });
+  router.get(
+    '/admin/quotations',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const companyIdParam = Number(req.query.companyId || 0);
+      const result = await listAdminQuotationsAsync({
+        companyId:
+          Number.isFinite(companyIdParam) && companyIdParam > 0
+            ? companyIdParam
+            : undefined,
+        status:
+          typeof req.query.status === 'string' ? req.query.status : undefined,
+        dateFrom:
+          typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
+        dateTo:
+          typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
+        search:
+          typeof req.query.search === 'string' ? req.query.search : undefined,
+        page: Number(req.query.page || 1),
+        pageSize: Number(req.query.pageSize || 15),
+      });
+      res.json(result);
+    })
+  );
 
-  router.get('/admin/quotations/:id', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant devis invalide.' });
-      return;
-    }
-
-    try {
-      const quotation = getAdminQuotationById(id);
-      res.json({ quotation });
-    } catch (err) {
-      if (err instanceof QuotationServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.get(
+    '/admin/quotations/:id',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant devis invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors du chargement du devis.' });
-    }
-  });
 
-  router.post('/admin/quotations', requireAdmin, (req, res) => {
-    const parsed = upsertQuotationSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Données du devis invalides.',
-      });
-      return;
-    }
+      try {
+        const quotation = await getAdminQuotationByIdAsync(id);
+        res.json({ quotation });
+      } catch (err) {
+        sendQuotationError(
+          res,
+          next,
+          err,
+          'Erreur lors du chargement du devis.'
+        );
+      }
+    })
+  );
 
-    const actor = getAdminActor(req);
-    try {
-      const quotation = createQuotation({
-        companyId: parsed.data.companyId,
-        issueDate: parsed.data.issueDate,
-        validUntil: parsed.data.validUntil,
-        status: parsed.data.status,
-        discountPercent: parsed.data.discountPercent,
-        additionalFees: parsed.data.additionalFees,
-        additionalFeesTvaRate: parsed.data.additionalFeesTvaRate,
-        additionalFeesIsTvaExempt: parsed.data.additionalFeesIsTvaExempt,
-        additionalFeesLabel: parsed.data.additionalFeesLabel,
-        paymentTerms: parsed.data.paymentTerms,
-        conditions: parsed.data.conditions,
-        notes: parsed.data.notes,
-        items: parsed.data.items.map((it) => ({
-          ...it,
-          pricingMode: it.pricingMode as PricingMode | undefined,
-        })),
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.status(201).json({ quotation });
-    } catch (err) {
-      if (err instanceof QuotationServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.post(
+    '/admin/quotations',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const parsed = upsertQuotationSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message || 'Données du devis invalides.',
+        });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la création du devis.' });
-    }
-  });
 
-  router.put('/admin/quotations/:id', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant devis invalide.' });
-      return;
-    }
+      const actor = getAdminActor(req);
+      try {
+        const quotation = await createQuotationAsync({
+          companyId: parsed.data.companyId,
+          issueDate: parsed.data.issueDate,
+          validUntil: parsed.data.validUntil,
+          status: parsed.data.status,
+          discountPercent: parsed.data.discountPercent,
+          additionalFees: parsed.data.additionalFees,
+          additionalFeesTvaRate: parsed.data.additionalFeesTvaRate,
+          additionalFeesIsTvaExempt: parsed.data.additionalFeesIsTvaExempt,
+          additionalFeesLabel: parsed.data.additionalFeesLabel,
+          paymentTerms: parsed.data.paymentTerms,
+          conditions: parsed.data.conditions,
+          notes: parsed.data.notes,
+          items: parsed.data.items.map((it) => ({
+            ...it,
+            pricingMode: it.pricingMode as PricingMode | undefined,
+          })),
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.status(201).json({ quotation });
+      } catch (err) {
+        sendQuotationError(
+          res,
+          next,
+          err,
+          'Erreur lors de la création du devis.'
+        );
+      }
+    })
+  );
 
-    const parsed = upsertQuotationSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Données du devis invalides.',
-      });
-      return;
-    }
-
-    const actor = getAdminActor(req);
-    try {
-      const quotation = updateQuotation({
-        quotationId: id,
-        companyId: parsed.data.companyId,
-        issueDate: parsed.data.issueDate || new Date().toISOString().slice(0, 10),
-        validUntil: parsed.data.validUntil,
-        discountPercent: parsed.data.discountPercent,
-        additionalFees: parsed.data.additionalFees,
-        additionalFeesTvaRate: parsed.data.additionalFeesTvaRate,
-        additionalFeesIsTvaExempt: parsed.data.additionalFeesIsTvaExempt,
-        additionalFeesLabel: parsed.data.additionalFeesLabel,
-        paymentTerms: parsed.data.paymentTerms,
-        conditions: parsed.data.conditions,
-        notes: parsed.data.notes,
-        items: parsed.data.items.map((it) => ({
-          ...it,
-          pricingMode: it.pricingMode as PricingMode | undefined,
-        })),
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ quotation });
-    } catch (err) {
-      if (err instanceof QuotationServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.put(
+    '/admin/quotations/:id',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant devis invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la modification du devis.' });
-    }
-  });
 
-  router.patch('/admin/quotations/:id/status', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant devis invalide.' });
-      return;
-    }
-
-    const parsed = statusChangeSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Statut de devis invalide.' });
-      return;
-    }
-
-    const actor = getAdminActor(req);
-    try {
-      const quotation = changeQuotationStatus({
-        quotationId: id,
-        status: parsed.data.status as QuotationStatus,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ quotation });
-    } catch (err) {
-      if (err instanceof QuotationServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+      const parsed = upsertQuotationSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message || 'Données du devis invalides.',
+        });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors du changement de statut.' });
-    }
-  });
 
-  router.post('/admin/quotations/:id/duplicate', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant devis invalide.' });
-      return;
-    }
+      const actor = getAdminActor(req);
+      try {
+        const quotation = await updateQuotationAsync({
+          quotationId: id,
+          companyId: parsed.data.companyId,
+          issueDate:
+            parsed.data.issueDate || new Date().toISOString().slice(0, 10),
+          validUntil: parsed.data.validUntil,
+          discountPercent: parsed.data.discountPercent,
+          additionalFees: parsed.data.additionalFees,
+          additionalFeesTvaRate: parsed.data.additionalFeesTvaRate,
+          additionalFeesIsTvaExempt: parsed.data.additionalFeesIsTvaExempt,
+          additionalFeesLabel: parsed.data.additionalFeesLabel,
+          paymentTerms: parsed.data.paymentTerms,
+          conditions: parsed.data.conditions,
+          notes: parsed.data.notes,
+          items: parsed.data.items.map((it) => ({
+            ...it,
+            pricingMode: it.pricingMode as PricingMode | undefined,
+          })),
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ quotation });
+      } catch (err) {
+        sendQuotationError(
+          res,
+          next,
+          err,
+          'Erreur lors de la modification du devis.'
+        );
+      }
+    })
+  );
 
-    const actor = getAdminActor(req);
-    try {
-      const quotation = duplicateQuotation({
-        quotationId: id,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.status(201).json({ quotation });
-    } catch (err) {
-      if (err instanceof QuotationServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.patch(
+    '/admin/quotations/:id/status',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant devis invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la duplication du devis.' });
-    }
-  });
+
+      const parsed = statusChangeSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Statut de devis invalide.' });
+        return;
+      }
+
+      const actor = getAdminActor(req);
+      try {
+        const quotation = await changeQuotationStatusAsync({
+          quotationId: id,
+          status: parsed.data.status as QuotationStatus,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ quotation });
+      } catch (err) {
+        sendQuotationError(
+          res,
+          next,
+          err,
+          'Erreur lors du changement de statut.'
+        );
+      }
+    })
+  );
+
+  router.post(
+    '/admin/quotations/:id/duplicate',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant devis invalide.' });
+        return;
+      }
+
+      const actor = getAdminActor(req);
+      try {
+        const quotation = await duplicateQuotationAsync({
+          quotationId: id,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.status(201).json({ quotation });
+      } catch (err) {
+        sendQuotationError(
+          res,
+          next,
+          err,
+          'Erreur lors de la duplication du devis.'
+        );
+      }
+    })
+  );
 
   router.post(
     '/admin/quotations/:id/convert-to-invoice',
     requireAdmin,
-    (req, res) => {
+    asyncHandler(async (req, res, next) => {
       const id = parseId(req.params.id);
       if (!id) {
         res.status(400).json({ error: 'Identifiant devis invalide.' });
@@ -372,7 +427,7 @@ export function createQuotationsRouter(): Router {
 
       const actor = getAdminActor(req);
       try {
-        const invoice = convertQuotationToInvoice({
+        const invoice = await convertQuotationToInvoiceAsync({
           quotationId: id,
           status: parsed.data?.status,
           issueDate: parsed.data?.issueDate,
@@ -381,7 +436,7 @@ export function createQuotationsRouter(): Router {
           actorLabel: actor.label,
           ipAddress: getClientIp(req),
         });
-        const quotation = getAdminQuotationById(id);
+        const quotation = await getAdminQuotationByIdAsync(id);
         res.status(201).json({ invoice, quotation });
       } catch (err) {
         if (
@@ -391,149 +446,182 @@ export function createQuotationsRouter(): Router {
           res.status(err.statusCode).json({ error: err.message });
           return;
         }
-        const message = err instanceof Error ? err.message : '';
-        if (message.includes('UNIQUE constraint failed')) {
+        if (isUniqueConstraintError(err)) {
           res.status(409).json({
             error: 'Ce devis a déjà été converti en facture.',
           });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
           return;
         }
         res.status(500).json({
           error: 'Erreur lors de la conversion du devis en facture.',
         });
       }
-    }
+    })
   );
 
-  router.delete('/admin/quotations/:id', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant devis invalide.' });
-      return;
-    }
-
-    const actor = getAdminActor(req);
-    try {
-      const deleted = deleteDraftQuotation({
-        quotationId: id,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({
-        ok: true,
-        deletedId: deleted.deletedId,
-        reference: deleted.reference,
-      });
-    } catch (err) {
-      if (err instanceof QuotationServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.delete(
+    '/admin/quotations/:id',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant devis invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la suppression du devis.' });
-    }
-  });
 
-  router.get('/admin/quotations/:id/pdf', requireAdmin, async (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant devis invalide.' });
-      return;
-    }
+      const actor = getAdminActor(req);
+      try {
+        const deleted = await deleteDraftQuotationAsync({
+          quotationId: id,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({
+          ok: true,
+          deletedId: deleted.deletedId,
+          reference: deleted.reference,
+        });
+      } catch (err) {
+        sendQuotationError(
+          res,
+          next,
+          err,
+          'Erreur lors de la suppression du devis.'
+        );
+      }
+    })
+  );
 
-    try {
-      const quotation = getAdminQuotationById(id);
-      const settings = getBusinessSettings();
-      const pdfBuffer = await generateQuotationPdfBuffer(quotation, settings);
-      const inline = req.query.inline === '1' || req.query.inline === 'true';
-      sendPdfBuffer(res, pdfBuffer, quotation.reference, inline);
-    } catch (err) {
-      if (err instanceof QuotationServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.get(
+    '/admin/quotations/:id/pdf',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant devis invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la génération du PDF.' });
-    }
-  });
+
+      try {
+        const quotation = await getAdminQuotationByIdAsync(id);
+        const settings = await getBusinessSettingsAsync();
+        const pdfBuffer = await generateQuotationPdfBuffer(quotation, settings);
+        const inline = req.query.inline === '1' || req.query.inline === 'true';
+        sendPdfBuffer(res, pdfBuffer, quotation.reference, inline);
+      } catch (err) {
+        sendQuotationError(
+          res,
+          next,
+          err,
+          'Erreur lors de la génération du PDF.'
+        );
+      }
+    })
+  );
 
   // ================= CLIENT QUOTATION ROUTES (READ-ONLY & ISOLATED) =================
-  router.get('/client/quotations', requireClient, (req, res) => {
-    if (req.auth?.role !== 'CLIENT') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
-
-    const result = listClientQuotations(req.auth.companyId, {
-      status:
-        typeof req.query.status === 'string' ? req.query.status : undefined,
-      dateFrom:
-        typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
-      dateTo:
-        typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
-      search:
-        typeof req.query.search === 'string' ? req.query.search : undefined,
-      page: Number(req.query.page || 1),
-      pageSize: Number(req.query.pageSize || 20),
-    });
-
-    res.json(result);
-  });
-
-  router.get('/client/quotations/:id', requireClient, (req, res) => {
-    if (req.auth?.role !== 'CLIENT') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
-
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant devis invalide.' });
-      return;
-    }
-
-    try {
-      const quotation = getClientQuotationById(req.auth.companyId, id);
-      res.json({ quotation });
-    } catch (err) {
-      if (err instanceof QuotationServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.get(
+    '/client/quotations',
+    requireClient,
+    asyncHandler(async (req, res) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors du chargement du devis.' });
-    }
-  });
 
-  router.get('/client/quotations/:id/pdf', requireClient, async (req, res) => {
-    if (req.auth?.role !== 'CLIENT') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
+      const result = await listClientQuotationsAsync(req.auth.companyId, {
+        status:
+          typeof req.query.status === 'string' ? req.query.status : undefined,
+        dateFrom:
+          typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
+        dateTo:
+          typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
+        search:
+          typeof req.query.search === 'string' ? req.query.search : undefined,
+        page: Number(req.query.page || 1),
+        pageSize: Number(req.query.pageSize || 20),
+      });
 
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant devis invalide.' });
-      return;
-    }
+      res.json(result);
+    })
+  );
 
-    try {
-      const quotation = getClientQuotationById(req.auth.companyId, id);
-      const settings = getBusinessSettings();
-      const pdfBuffer = await generateQuotationPdfBuffer(quotation, settings);
-      const inline = req.query.inline === '1' || req.query.inline === 'true';
-      sendPdfBuffer(res, pdfBuffer, quotation.reference, inline);
-    } catch (err) {
-      if (err instanceof QuotationServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.get(
+    '/client/quotations/:id',
+    requireClient,
+    asyncHandler(async (req, res, next) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la génération du PDF.' });
-    }
-  });
+
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant devis invalide.' });
+        return;
+      }
+
+      try {
+        const quotation = await getClientQuotationByIdAsync(
+          req.auth.companyId,
+          id
+        );
+        res.json({ quotation });
+      } catch (err) {
+        sendQuotationError(
+          res,
+          next,
+          err,
+          'Erreur lors du chargement du devis.'
+        );
+      }
+    })
+  );
+
+  router.get(
+    '/client/quotations/:id/pdf',
+    requireClient,
+    asyncHandler(async (req, res, next) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
+        return;
+      }
+
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant devis invalide.' });
+        return;
+      }
+
+      try {
+        const quotation = await getClientQuotationByIdAsync(
+          req.auth.companyId,
+          id
+        );
+        const settings = await getBusinessSettingsAsync();
+        const pdfBuffer = await generateQuotationPdfBuffer(quotation, settings);
+        const inline = req.query.inline === '1' || req.query.inline === 'true';
+        sendPdfBuffer(res, pdfBuffer, quotation.reference, inline);
+      } catch (err) {
+        sendQuotationError(
+          res,
+          next,
+          err,
+          'Erreur lors de la génération du PDF.'
+        );
+      }
+    })
+  );
 
   router.post(
     '/client/quotations/:id/decision',
     requireClient,
-    (req, res) => {
+    asyncHandler(async (req, res, next) => {
       if (req.auth?.role !== 'CLIENT') {
         res.status(403).json({ error: 'Accès refusé.' });
         return;
@@ -555,7 +643,7 @@ export function createQuotationsRouter(): Router {
       }
 
       try {
-        const quotation = decideClientQuotation({
+        const quotation = await decideClientQuotationAsync({
           companyId: req.auth.companyId,
           quotationId: id,
           decision: parsed.data.decision,
@@ -564,15 +652,14 @@ export function createQuotationsRouter(): Router {
         });
         res.json({ quotation });
       } catch (err) {
-        if (err instanceof QuotationServiceError) {
-          res.status(err.statusCode).json({ error: err.message });
-          return;
-        }
-        res.status(500).json({
-          error: 'Erreur serveur lors de l’enregistrement de la décision.',
-        });
+        sendQuotationError(
+          res,
+          next,
+          err,
+          'Erreur serveur lors de l’enregistrement de la décision.'
+        );
       }
-    }
+    })
   );
 
   return router;

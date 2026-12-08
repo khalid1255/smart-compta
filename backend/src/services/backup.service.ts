@@ -5,12 +5,13 @@ import Database from 'better-sqlite3';
 import { getAppConfig, isPathInTempDir } from '../config/env.ts';
 import {
   closeDb,
+  getAsyncDb,
   getDatabaseDiagnostics,
   getDb,
   initDatabase,
 } from '../database/connection.ts';
 import { runMigrations } from '../database/migrations/index.ts';
-import { recordAuditLog } from './audit.service.ts';
+import { recordAuditLog, recordAuditLogAsync } from './audit.service.ts';
 
 export class BackupServiceError extends Error {
   statusCode: number;
@@ -19,6 +20,16 @@ export class BackupServiceError extends Error {
     super(message);
     this.name = 'BackupServiceError';
     this.statusCode = statusCode;
+  }
+}
+
+export function assertSqliteBackupMode(): void {
+  const diagnostics = getDatabaseDiagnostics();
+  if (diagnostics.engine === 'postgres') {
+    throw new BackupServiceError(
+      'La sauvegarde et la restauration par fichier SQLite ne sont pas prises en charge en mode PostgreSQL.',
+      501
+    );
   }
 }
 
@@ -291,6 +302,8 @@ export async function createDatabaseBackup(params: {
   notes?: string | null;
   skipAuditLog?: boolean;
 }): Promise<BackupMetadata> {
+  assertSqliteBackupMode();
+  await getAsyncDb();
   if (backupOperationInProgress) {
     throw new BackupServiceError(
       'Une opération de sauvegarde ou de restauration est déjà en cours.',
@@ -357,7 +370,7 @@ async function createDatabaseBackupInternal(params: {
   upsertManifestEntry(backupsDir, metadata);
 
   if (!params.skipAuditLog) {
-    recordAuditLog({
+    await recordAuditLogAsync({
       actorRole: 'ADMIN',
       actorId: params.actorId,
       actorLabel: params.actorLabel,
@@ -388,6 +401,7 @@ export function listDatabaseBackups(): {
   backupsDirectoryLabel: string;
   journalMode: string | null;
 } {
+  assertSqliteBackupMode();
   const backupsDir = getPersistentBackupsDir();
   const manifest = readManifest(backupsDir);
   const manifestByName = new Map(manifest.map((m) => [m.filename, m]));
@@ -445,13 +459,23 @@ export function listDatabaseBackups(): {
   };
 }
 
-export function getBackupForDownload(params: {
-  filename: string;
-  actorId: number | null;
-  actorLabel: string;
-  ipAddress: string | null;
-}): { filePath: string; filename: string; sizeBytes: number } {
-  const { filePath, safeFilename } = resolveSafeBackupPath(params.filename);
+export async function listDatabaseBackupsAsync(): Promise<{
+  backups: BackupMetadata[];
+  backupsDirectoryLabel: string;
+  journalMode: string | null;
+}> {
+  assertSqliteBackupMode();
+  await getAsyncDb();
+  return listDatabaseBackups();
+}
+
+function resolveBackupDownloadFile(filename: string): {
+  filePath: string;
+  safeFilename: string;
+  sizeBytes: number;
+} {
+  assertSqliteBackupMode();
+  const { filePath, safeFilename } = resolveSafeBackupPath(filename);
 
   if (!fs.existsSync(filePath)) {
     throw new BackupServiceError('Fichier de sauvegarde introuvable.', 404);
@@ -462,20 +486,66 @@ export function getBackupForDownload(params: {
     throw new BackupServiceError('Fichier de sauvegarde invalide.', 400);
   }
 
+  return {
+    filePath,
+    safeFilename,
+    sizeBytes: stat.size,
+  };
+}
+
+export function getBackupForDownload(params: {
+  filename: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): { filePath: string; filename: string; sizeBytes: number } {
+  const { filePath, safeFilename, sizeBytes } = resolveBackupDownloadFile(
+    params.filename
+  );
+
   recordAuditLog({
     actorRole: 'ADMIN',
     actorId: params.actorId,
     actorLabel: params.actorLabel,
     action: 'DATABASE_BACKUP_DOWNLOAD',
     targetType: 'database_backup',
-    details: { filename: safeFilename, sizeBytes: stat.size },
+    details: { filename: safeFilename, sizeBytes },
     ipAddress: params.ipAddress,
   });
 
   return {
     filePath,
     filename: safeFilename,
-    sizeBytes: stat.size,
+    sizeBytes,
+  };
+}
+
+export async function getBackupForDownloadAsync(params: {
+  filename: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<{ filePath: string; filename: string; sizeBytes: number }> {
+  assertSqliteBackupMode();
+  await getAsyncDb();
+  const { filePath, safeFilename, sizeBytes } = resolveBackupDownloadFile(
+    params.filename
+  );
+
+  await recordAuditLogAsync({
+    actorRole: 'ADMIN',
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    action: 'DATABASE_BACKUP_DOWNLOAD',
+    targetType: 'database_backup',
+    details: { filename: safeFilename, sizeBytes },
+    ipAddress: params.ipAddress,
+  });
+
+  return {
+    filePath,
+    filename: safeFilename,
+    sizeBytes,
   };
 }
 
@@ -493,6 +563,8 @@ export async function restoreDatabaseBackup(params: {
   safetyBackup: BackupMetadata;
   journalMode: string | null;
 }> {
+  assertSqliteBackupMode();
+  await getAsyncDb();
   if ((params.confirmation || '').trim().toUpperCase() !== 'RESTAURER') {
     throw new BackupServiceError(
       'Confirmation explicite requise : veuillez saisir exactement « RESTAURER ».',
@@ -628,7 +700,7 @@ export async function restoreDatabaseBackup(params: {
       );
     }
 
-    recordAuditLog({
+    await recordAuditLogAsync({
       actorRole: 'ADMIN',
       actorId: params.actorId,
       actorLabel: params.actorLabel,

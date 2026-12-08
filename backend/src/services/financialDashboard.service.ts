@@ -1,11 +1,17 @@
-import { getDb } from '../database/connection.ts';
+import { getAsyncDb, getDb } from '../database/connection.ts';
 import { getCasablancaToday } from './deadlines.service.ts';
 import {
   centsToAmount,
   FinanceServiceError,
 } from './financialSettings.service.ts';
-import { syncOverdueInvoices } from './invoices.service.ts';
-import { getTreasuryOverview } from './treasury.service.ts';
+import {
+  syncOverdueInvoices,
+  syncOverdueInvoicesAsync,
+} from './invoices.service.ts';
+import {
+  getTreasuryOverview,
+  getTreasuryOverviewAsync,
+} from './treasury.service.ts';
 
 export type FinancialPeriodPreset =
   | 'TODAY'
@@ -412,6 +418,248 @@ export function getFinancialDashboard(params: {
       partiallyPaidInvoicesCount: Number(receivablesRow.partial_count || 0),
       overdueClientsCount: Number(receivablesRow.overdue_clients_count || 0),
       overdueInvoicesCount: Number(receivablesRow.overdue_count || 0),
+      theoreticalCashBalance: treasury.theoreticalBalance,
+    },
+    charts: {
+      monthlySeries,
+      expensesByCategory,
+      paymentsByClient,
+    },
+  };
+}
+
+export async function getFinancialDashboardAsync(params: {
+  preset?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  referenceDate?: string;
+}): Promise<FinancialDashboardDto> {
+  await syncOverdueInvoicesAsync(params.referenceDate);
+  const db = await getAsyncDb();
+  const range = resolvePeriodRange(params);
+
+  const paymentConditions = ['is_voided = 0'];
+  const paymentParams: unknown[] = [];
+  if (range.dateFrom) {
+    paymentConditions.push('payment_date >= ?');
+    paymentParams.push(range.dateFrom);
+  }
+  if (range.dateTo) {
+    paymentConditions.push('payment_date <= ?');
+    paymentParams.push(range.dateTo);
+  }
+
+  const collectedRow = await db.queryOne<{ total_cents: number | string }>(
+    `SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
+     FROM payments
+     WHERE ${paymentConditions.join(' AND ')}`,
+    paymentParams
+  );
+  const collectedRevenueCents = Number(collectedRow?.total_cents || 0);
+
+  const invoiceConditions = ["status NOT IN ('Brouillon', 'Annulée')"];
+  const invoiceParams: unknown[] = [];
+  if (range.dateFrom) {
+    invoiceConditions.push('issue_date >= ?');
+    invoiceParams.push(range.dateFrom);
+  }
+  if (range.dateTo) {
+    invoiceConditions.push('issue_date <= ?');
+    invoiceParams.push(range.dateTo);
+  }
+
+  const invoicedRow = await db.queryOne<{ total_cents: number | string }>(
+    `SELECT COALESCE(SUM(total_ttc_cents), 0) AS total_cents
+     FROM invoices
+     WHERE ${invoiceConditions.join(' AND ')}`,
+    invoiceParams
+  );
+  const invoicedTotalCents = Number(invoicedRow?.total_cents || 0);
+
+  const receivablesRow = await db.queryOne<{
+    receivables_cents: number | string;
+    unpaid_count: number | string;
+    partial_count: number | string;
+    overdue_count: number | string;
+    overdue_clients_count: number | string;
+  }>(
+    `SELECT
+      COALESCE(SUM(remaining_cents), 0) AS receivables_cents,
+      SUM(CASE WHEN status IN ('Émise', 'Envoyée', 'En retard') AND amount_paid_cents = 0 AND remaining_cents > 0 THEN 1 ELSE 0 END) AS unpaid_count,
+      SUM(CASE WHEN status = 'Partiellement payée' OR (amount_paid_cents > 0 AND remaining_cents > 0) THEN 1 ELSE 0 END) AS partial_count,
+      SUM(CASE WHEN status = 'En retard' THEN 1 ELSE 0 END) AS overdue_count,
+      COUNT(DISTINCT CASE WHEN status = 'En retard' THEN company_id END) AS overdue_clients_count
+     FROM invoices
+     WHERE status IN ('Émise', 'Envoyée', 'Partiellement payée', 'En retard')
+       AND remaining_cents > 0`
+  );
+
+  const expenseConditions: string[] = [];
+  const expenseParams: unknown[] = [];
+  if (range.dateFrom) {
+    expenseConditions.push('expense_date >= ?');
+    expenseParams.push(range.dateFrom);
+  }
+  if (range.dateTo) {
+    expenseConditions.push('expense_date <= ?');
+    expenseParams.push(range.dateTo);
+  }
+  const expenseWhere =
+    expenseConditions.length > 0 ? `WHERE ${expenseConditions.join(' AND ')}` : '';
+
+  const expenseTotalsRow = await db.queryOne<{
+    total_cents: number | string;
+    paid_cents: number | string;
+    unpaid_cents: number | string;
+  }>(
+    `SELECT
+      COALESCE(SUM(amount_cents), 0) AS total_cents,
+      COALESCE(SUM(CASE WHEN payment_status = 'PAYÉE' THEN amount_cents ELSE 0 END), 0) AS paid_cents,
+      COALESCE(SUM(CASE WHEN payment_status = 'NON PAYÉE' THEN amount_cents ELSE 0 END), 0) AS unpaid_cents
+     FROM expenses
+     ${expenseWhere}`,
+    expenseParams
+  );
+
+  const totalExpensesCents = Number(expenseTotalsRow?.total_cents || 0);
+  const simplifiedResultCents = collectedRevenueCents - totalExpensesCents;
+
+  const monthlyPayments = await db.queryAll<{
+    ym: string;
+    total_cents: number | string;
+  }>(
+    `SELECT substr(payment_date, 1, 7) AS ym, COALESCE(SUM(amount_cents), 0) AS total_cents
+     FROM payments
+     WHERE ${paymentConditions.join(' AND ')}
+     GROUP BY substr(payment_date, 1, 7)`,
+    paymentParams
+  );
+
+  const monthlyInvoices = await db.queryAll<{
+    ym: string;
+    total_cents: number | string;
+  }>(
+    `SELECT substr(issue_date, 1, 7) AS ym, COALESCE(SUM(total_ttc_cents), 0) AS total_cents
+     FROM invoices
+     WHERE ${invoiceConditions.join(' AND ')}
+     GROUP BY substr(issue_date, 1, 7)`,
+    invoiceParams
+  );
+
+  const monthlyExpenses = await db.queryAll<{
+    ym: string;
+    total_cents: number | string;
+  }>(
+    `SELECT substr(expense_date, 1, 7) AS ym, COALESCE(SUM(amount_cents), 0) AS total_cents
+     FROM expenses
+     ${expenseWhere}
+     GROUP BY substr(expense_date, 1, 7)`,
+    expenseParams
+  );
+
+  const monthSet = new Set<string>();
+  for (const r of monthlyPayments) monthSet.add(r.ym);
+  for (const r of monthlyInvoices) monthSet.add(r.ym);
+  for (const r of monthlyExpenses) monthSet.add(r.ym);
+
+  const payMap = new Map(monthlyPayments.map((r) => [r.ym, Number(r.total_cents || 0)]));
+  const invMap = new Map(monthlyInvoices.map((r) => [r.ym, Number(r.total_cents || 0)]));
+  const expMap = new Map(monthlyExpenses.map((r) => [r.ym, Number(r.total_cents || 0)]));
+
+  const monthlySeries = Array.from(monthSet)
+    .sort()
+    .slice(-12)
+    .map((ym) => ({
+      month: ym,
+      label: formatMonthLabel(ym),
+      collectedRevenue: centsToAmount(payMap.get(ym) || 0),
+      invoicedTotal: centsToAmount(invMap.get(ym) || 0),
+      expensesTotal: centsToAmount(expMap.get(ym) || 0),
+    }));
+
+  const catRows = await db.queryAll<{
+    category_name: string;
+    total_cents: number | string;
+  }>(
+    `SELECT category_name, COALESCE(SUM(amount_cents), 0) AS total_cents
+     FROM expenses
+     ${expenseWhere}
+     GROUP BY category_name
+     ORDER BY total_cents DESC`,
+    expenseParams
+  );
+
+  const expensesByCategory = catRows.map((c) => {
+    const cents = Number(c.total_cents || 0);
+    const sharePercent =
+      totalExpensesCents > 0
+        ? Math.round((cents / totalExpensesCents) * 1000) / 10
+        : 0;
+    return {
+      categoryName: c.category_name,
+      amount: centsToAmount(cents),
+      amountCents: cents,
+      sharePercent,
+    };
+  });
+
+  const clientPayConditions = ['p.is_voided = 0'];
+  const clientPayParams: unknown[] = [];
+  if (range.dateFrom) {
+    clientPayConditions.push('p.payment_date >= ?');
+    clientPayParams.push(range.dateFrom);
+  }
+  if (range.dateTo) {
+    clientPayConditions.push('p.payment_date <= ?');
+    clientPayParams.push(range.dateTo);
+  }
+
+  const clientPayRows = await db.queryAll<{
+    company_id: number;
+    company_name: string;
+    total_cents: number | string;
+  }>(
+    `SELECT p.company_id, c.company_name, COALESCE(SUM(p.amount_cents), 0) AS total_cents
+     FROM payments p
+     INNER JOIN companies c ON c.id = p.company_id
+     WHERE ${clientPayConditions.join(' AND ')}
+     GROUP BY p.company_id, c.company_name
+     ORDER BY total_cents DESC
+     LIMIT 10`,
+    clientPayParams
+  );
+
+  const paymentsByClient = clientPayRows.map((r) => ({
+    companyId: Number(r.company_id),
+    companyName: r.company_name,
+    amount: centsToAmount(Number(r.total_cents || 0)),
+    amountCents: Number(r.total_cents || 0),
+  }));
+
+  const treasury = await getTreasuryOverviewAsync();
+
+  const receivablesCents = Number(receivablesRow?.receivables_cents || 0);
+  return {
+    period: range,
+    kpis: {
+      collectedRevenue: centsToAmount(collectedRevenueCents),
+      collectedRevenueCents,
+      invoicedTotal: centsToAmount(invoicedTotalCents),
+      invoicedTotalCents,
+      paymentsReceivedTotal: centsToAmount(collectedRevenueCents),
+      paymentsReceivedCents: collectedRevenueCents,
+      clientReceivables: centsToAmount(receivablesCents),
+      clientReceivablesCents: receivablesCents,
+      totalExpenses: centsToAmount(totalExpensesCents),
+      totalExpensesCents,
+      paidExpenses: centsToAmount(Number(expenseTotalsRow?.paid_cents || 0)),
+      unpaidExpenses: centsToAmount(Number(expenseTotalsRow?.unpaid_cents || 0)),
+      simplifiedResult: centsToAmount(simplifiedResultCents),
+      simplifiedResultCents,
+      unpaidInvoicesCount: Number(receivablesRow?.unpaid_count || 0),
+      partiallyPaidInvoicesCount: Number(receivablesRow?.partial_count || 0),
+      overdueClientsCount: Number(receivablesRow?.overdue_clients_count || 0),
+      overdueInvoicesCount: Number(receivablesRow?.overdue_count || 0),
       theoreticalCashBalance: treasury.theoreticalBalance,
     },
     charts: {

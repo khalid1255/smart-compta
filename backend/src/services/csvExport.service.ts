@@ -1,14 +1,38 @@
-import { getDb } from '../database/connection.ts';
-import { recordAuditLog } from './audit.service.ts';
-import { listCompanies, type AdminCompanyRecord } from './clients.service.ts';
-import { listExpenses } from './expenses.service.ts';
-import { listAdminInvoices, syncOverdueInvoices } from './invoices.service.ts';
-import { listAdminPayments } from './payments.service.ts';
+import { getAsyncDb, getDb } from '../database/connection.ts';
+import { sqlDateOnlyExpr, sqlLowerLike } from '../database/sqlHelpers.ts';
+import { recordAuditLog, recordAuditLogAsync } from './audit.service.ts';
+import {
+  listCompanies,
+  listCompaniesAsync,
+  type AdminCompanyRecord,
+} from './clients.service.ts';
+import {
+  listExpenses,
+  listExpensesAsync,
+  type ExpenseDto,
+} from './expenses.service.ts';
+import {
+  listAdminInvoices,
+  listAdminInvoicesAsync,
+  syncOverdueInvoices,
+  syncOverdueInvoicesAsync,
+  type InvoiceDto,
+} from './invoices.service.ts';
+import {
+  listAdminPayments,
+  listAdminPaymentsAsync,
+  type PaymentDto,
+} from './payments.service.ts';
 import {
   listAdminQuotations,
+  listAdminQuotationsAsync,
   type QuotationDto,
 } from './quotations.service.ts';
-import { getTreasuryOverview } from './treasury.service.ts';
+import {
+  getTreasuryOverview,
+  getTreasuryOverviewAsync,
+  type TreasuryOverviewDto,
+} from './treasury.service.ts';
 
 export type CsvExportResource =
   | 'clients'
@@ -100,6 +124,29 @@ function recordExportAudit(params: {
   });
 }
 
+async function recordExportAuditAsync(params: {
+  resource: CsvExportResource;
+  rowCount: number;
+  filters?: Record<string, unknown>;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<void> {
+  await recordAuditLogAsync({
+    actorRole: 'ADMIN',
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    action: 'CSV_EXPORT',
+    targetType: params.resource,
+    details: {
+      resource: params.resource,
+      rowCount: params.rowCount,
+      filters: params.filters || {},
+    },
+    ipAddress: params.ipAddress,
+  });
+}
+
 function fetchAllCompaniesForExport(filters: {
   status?: 'ALL' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
   legalForm?: string;
@@ -110,6 +157,29 @@ function fetchAllCompaniesForExport(filters: {
   let totalPages = 1;
   do {
     const res = listCompanies({
+      status: filters.status,
+      legalForm: filters.legalForm,
+      search: filters.search,
+      page,
+      pageSize: 50,
+    });
+    allItems.push(...res.items);
+    totalPages = res.totalPages;
+    page++;
+  } while (page <= totalPages && page <= 200);
+  return allItems;
+}
+
+async function fetchAllCompaniesForExportAsync(filters: {
+  status?: 'ALL' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
+  legalForm?: string;
+  search?: string;
+}): Promise<AdminCompanyRecord[]> {
+  const allItems: AdminCompanyRecord[] = [];
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const res = await listCompaniesAsync({
       status: filters.status,
       legalForm: filters.legalForm,
       search: filters.search,
@@ -150,20 +220,37 @@ function fetchAllQuotationsForExport(filters: {
   return allItems;
 }
 
-export function exportClientsCsv(params: {
-  status?: 'ALL' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
-  legalForm?: string;
+async function fetchAllQuotationsForExportAsync(filters: {
+  companyId?: number;
+  status?: string;
+  dateFrom?: string;
+  dateTo?: string;
   search?: string;
-  actorId: number | null;
-  actorLabel: string;
-  ipAddress: string | null;
-}): { csv: string; rowCount: number } {
-  const items = fetchAllCompaniesForExport({
-    status: params.status,
-    legalForm: params.legalForm,
-    search: params.search,
-  });
+}): Promise<QuotationDto[]> {
+  const allItems: QuotationDto[] = [];
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const res = await listAdminQuotationsAsync({
+      companyId: filters.companyId,
+      status: filters.status,
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
+      search: filters.search,
+      page,
+      pageSize: 50,
+    });
+    allItems.push(...res.items);
+    totalPages = res.totalPages;
+    page++;
+  } while (page <= totalPages && page <= 200);
+  return allItems;
+}
 
+function buildClientsCsvPayload(items: AdminCompanyRecord[]): {
+  csv: string;
+  rowCount: number;
+} {
   const headers = [
     'ID',
     'Raison sociale',
@@ -206,9 +293,26 @@ export function exportClientsCsv(params: {
     c.createdAt,
   ]);
 
+  return { csv: buildCsvDocument(headers, rows), rowCount: rows.length };
+}
+
+export function exportClientsCsv(params: {
+  status?: 'ALL' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
+  legalForm?: string;
+  search?: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): { csv: string; rowCount: number } {
+  const items = fetchAllCompaniesForExport({
+    status: params.status,
+    legalForm: params.legalForm,
+    search: params.search,
+  });
+  const payload = buildClientsCsvPayload(items);
   recordExportAudit({
     resource: 'clients',
-    rowCount: rows.length,
+    rowCount: payload.rowCount,
     filters: {
       status: params.status || 'ALL',
       legalForm: params.legalForm || 'ALL',
@@ -217,28 +321,41 @@ export function exportClientsCsv(params: {
     actorLabel: params.actorLabel,
     ipAddress: params.ipAddress,
   });
-
-  return { csv: buildCsvDocument(headers, rows), rowCount: rows.length };
+  return payload;
 }
 
-export function exportQuotationsCsv(params: {
-  companyId?: number;
-  status?: string;
-  dateFrom?: string;
-  dateTo?: string;
+export async function exportClientsCsvAsync(params: {
+  status?: 'ALL' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
+  legalForm?: string;
   search?: string;
   actorId: number | null;
   actorLabel: string;
   ipAddress: string | null;
-}): { csv: string; rowCount: number } {
-  const items = fetchAllQuotationsForExport({
-    companyId: params.companyId,
+}): Promise<{ csv: string; rowCount: number }> {
+  const items = await fetchAllCompaniesForExportAsync({
     status: params.status,
-    dateFrom: params.dateFrom,
-    dateTo: params.dateTo,
+    legalForm: params.legalForm,
     search: params.search,
   });
+  const payload = buildClientsCsvPayload(items);
+  await recordExportAuditAsync({
+    resource: 'clients',
+    rowCount: payload.rowCount,
+    filters: {
+      status: params.status || 'ALL',
+      legalForm: params.legalForm || 'ALL',
+    },
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    ipAddress: params.ipAddress,
+  });
+  return payload;
+}
 
+function buildQuotationsCsvPayload(items: QuotationDto[]): {
+  csv: string;
+  rowCount: number;
+} {
   const headers = [
     'Référence',
     'Entreprise',
@@ -279,9 +396,30 @@ export function exportQuotationsCsv(params: {
     q.notes || '',
   ]);
 
+  return { csv: buildCsvDocument(headers, rows), rowCount: rows.length };
+}
+
+export function exportQuotationsCsv(params: {
+  companyId?: number;
+  status?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  search?: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): { csv: string; rowCount: number } {
+  const items = fetchAllQuotationsForExport({
+    companyId: params.companyId,
+    status: params.status,
+    dateFrom: params.dateFrom,
+    dateTo: params.dateTo,
+    search: params.search,
+  });
+  const payload = buildQuotationsCsvPayload(items);
   recordExportAudit({
     resource: 'quotations',
-    rowCount: rows.length,
+    rowCount: payload.rowCount,
     filters: {
       companyId: params.companyId,
       status: params.status || 'ALL',
@@ -292,11 +430,10 @@ export function exportQuotationsCsv(params: {
     actorLabel: params.actorLabel,
     ipAddress: params.ipAddress,
   });
-
-  return { csv: buildCsvDocument(headers, rows), rowCount: rows.length };
+  return payload;
 }
 
-export function exportInvoicesCsv(params: {
+export async function exportQuotationsCsvAsync(params: {
   companyId?: number;
   status?: string;
   dateFrom?: string;
@@ -305,16 +442,35 @@ export function exportInvoicesCsv(params: {
   actorId: number | null;
   actorLabel: string;
   ipAddress: string | null;
-}): { csv: string; rowCount: number } {
-  syncOverdueInvoices();
-  const items = listAdminInvoices({
+}): Promise<{ csv: string; rowCount: number }> {
+  const items = await fetchAllQuotationsForExportAsync({
     companyId: params.companyId,
     status: params.status,
     dateFrom: params.dateFrom,
     dateTo: params.dateTo,
     search: params.search,
   });
+  const payload = buildQuotationsCsvPayload(items);
+  await recordExportAuditAsync({
+    resource: 'quotations',
+    rowCount: payload.rowCount,
+    filters: {
+      companyId: params.companyId,
+      status: params.status || 'ALL',
+      dateFrom: params.dateFrom,
+      dateTo: params.dateTo,
+    },
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    ipAddress: params.ipAddress,
+  });
+  return payload;
+}
 
+function buildInvoicesCsvPayload(items: InvoiceDto[]): {
+  csv: string;
+  rowCount: number;
+} {
   const headers = [
     'Référence',
     'Entreprise',
@@ -355,9 +511,31 @@ export function exportInvoicesCsv(params: {
     inv.observations || '',
   ]);
 
+  return { csv: buildCsvDocument(headers, rows), rowCount: rows.length };
+}
+
+export function exportInvoicesCsv(params: {
+  companyId?: number;
+  status?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  search?: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): { csv: string; rowCount: number } {
+  syncOverdueInvoices();
+  const items = listAdminInvoices({
+    companyId: params.companyId,
+    status: params.status,
+    dateFrom: params.dateFrom,
+    dateTo: params.dateTo,
+    search: params.search,
+  });
+  const payload = buildInvoicesCsvPayload(items);
   recordExportAudit({
     resource: 'invoices',
-    rowCount: rows.length,
+    rowCount: payload.rowCount,
     filters: {
       companyId: params.companyId,
       status: params.status || 'ALL',
@@ -368,32 +546,48 @@ export function exportInvoicesCsv(params: {
     actorLabel: params.actorLabel,
     ipAddress: params.ipAddress,
   });
-
-  return { csv: buildCsvDocument(headers, rows), rowCount: rows.length };
+  return payload;
 }
 
-export function exportPaymentsCsv(params: {
+export async function exportInvoicesCsvAsync(params: {
   companyId?: number;
-  invoiceId?: number;
-  paymentMethod?: string;
+  status?: string;
   dateFrom?: string;
   dateTo?: string;
-  includeVoided?: boolean;
   search?: string;
   actorId: number | null;
   actorLabel: string;
   ipAddress: string | null;
-}): { csv: string; rowCount: number } {
-  const items = listAdminPayments({
+}): Promise<{ csv: string; rowCount: number }> {
+  await syncOverdueInvoicesAsync();
+  const items = await listAdminInvoicesAsync({
     companyId: params.companyId,
-    invoiceId: params.invoiceId,
-    paymentMethod: params.paymentMethod,
+    status: params.status,
     dateFrom: params.dateFrom,
     dateTo: params.dateTo,
-    includeVoided: params.includeVoided,
     search: params.search,
   });
+  const payload = buildInvoicesCsvPayload(items);
+  await recordExportAuditAsync({
+    resource: 'invoices',
+    rowCount: payload.rowCount,
+    filters: {
+      companyId: params.companyId,
+      status: params.status || 'ALL',
+      dateFrom: params.dateFrom,
+      dateTo: params.dateTo,
+    },
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    ipAddress: params.ipAddress,
+  });
+  return payload;
+}
 
+function buildPaymentsCsvPayload(items: PaymentDto[]): {
+  csv: string;
+  rowCount: number;
+} {
   const headers = [
     'Référence reçu',
     'Facture',
@@ -426,9 +620,34 @@ export function exportPaymentsCsv(params: {
     p.createdAt,
   ]);
 
+  return { csv: buildCsvDocument(headers, rows), rowCount: rows.length };
+}
+
+export function exportPaymentsCsv(params: {
+  companyId?: number;
+  invoiceId?: number;
+  paymentMethod?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  includeVoided?: boolean;
+  search?: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): { csv: string; rowCount: number } {
+  const items = listAdminPayments({
+    companyId: params.companyId,
+    invoiceId: params.invoiceId,
+    paymentMethod: params.paymentMethod,
+    dateFrom: params.dateFrom,
+    dateTo: params.dateTo,
+    includeVoided: params.includeVoided,
+    search: params.search,
+  });
+  const payload = buildPaymentsCsvPayload(items);
   recordExportAudit({
     resource: 'payments',
-    rowCount: rows.length,
+    rowCount: payload.rowCount,
     filters: {
       companyId: params.companyId,
       paymentMethod: params.paymentMethod || 'ALL',
@@ -440,28 +659,52 @@ export function exportPaymentsCsv(params: {
     actorLabel: params.actorLabel,
     ipAddress: params.ipAddress,
   });
-
-  return { csv: buildCsvDocument(headers, rows), rowCount: rows.length };
+  return payload;
 }
 
-export function exportExpensesCsv(params: {
-  categoryId?: number;
-  paymentStatus?: string;
+export async function exportPaymentsCsvAsync(params: {
+  companyId?: number;
+  invoiceId?: number;
+  paymentMethod?: string;
   dateFrom?: string;
   dateTo?: string;
+  includeVoided?: boolean;
   search?: string;
   actorId: number | null;
   actorLabel: string;
   ipAddress: string | null;
-}): { csv: string; rowCount: number } {
-  const items = listExpenses({
-    categoryId: params.categoryId,
-    paymentStatus: params.paymentStatus,
+}): Promise<{ csv: string; rowCount: number }> {
+  const items = await listAdminPaymentsAsync({
+    companyId: params.companyId,
+    invoiceId: params.invoiceId,
+    paymentMethod: params.paymentMethod,
     dateFrom: params.dateFrom,
     dateTo: params.dateTo,
+    includeVoided: params.includeVoided,
     search: params.search,
   });
+  const payload = buildPaymentsCsvPayload(items);
+  await recordExportAuditAsync({
+    resource: 'payments',
+    rowCount: payload.rowCount,
+    filters: {
+      companyId: params.companyId,
+      paymentMethod: params.paymentMethod || 'ALL',
+      includeVoided: Boolean(params.includeVoided),
+      dateFrom: params.dateFrom,
+      dateTo: params.dateTo,
+    },
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    ipAddress: params.ipAddress,
+  });
+  return payload;
+}
 
+function buildExpensesCsvPayload(items: ExpenseDto[]): {
+  csv: string;
+  rowCount: number;
+} {
   const headers = [
     'ID',
     'Catégorie',
@@ -492,9 +735,30 @@ export function exportExpensesCsv(params: {
     e.notes || '',
   ]);
 
+  return { csv: buildCsvDocument(headers, rows), rowCount: rows.length };
+}
+
+export function exportExpensesCsv(params: {
+  categoryId?: number;
+  paymentStatus?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  search?: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): { csv: string; rowCount: number } {
+  const items = listExpenses({
+    categoryId: params.categoryId,
+    paymentStatus: params.paymentStatus,
+    dateFrom: params.dateFrom,
+    dateTo: params.dateTo,
+    search: params.search,
+  });
+  const payload = buildExpensesCsvPayload(items);
   recordExportAudit({
     resource: 'expenses',
-    rowCount: rows.length,
+    rowCount: payload.rowCount,
     filters: {
       categoryId: params.categoryId,
       paymentStatus: params.paymentStatus || 'ALL',
@@ -505,26 +769,47 @@ export function exportExpensesCsv(params: {
     actorLabel: params.actorLabel,
     ipAddress: params.ipAddress,
   });
-
-  return { csv: buildCsvDocument(headers, rows), rowCount: rows.length };
+  return payload;
 }
 
-export function exportCashMovementsCsv(params: {
+export async function exportExpensesCsvAsync(params: {
+  categoryId?: number;
+  paymentStatus?: string;
   dateFrom?: string;
   dateTo?: string;
-  direction?: string;
   search?: string;
   actorId: number | null;
   actorLabel: string;
   ipAddress: string | null;
-}): { csv: string; rowCount: number } {
-  const overview = getTreasuryOverview({
+}): Promise<{ csv: string; rowCount: number }> {
+  const items = await listExpensesAsync({
+    categoryId: params.categoryId,
+    paymentStatus: params.paymentStatus,
     dateFrom: params.dateFrom,
     dateTo: params.dateTo,
-    direction: params.direction,
     search: params.search,
   });
+  const payload = buildExpensesCsvPayload(items);
+  await recordExportAuditAsync({
+    resource: 'expenses',
+    rowCount: payload.rowCount,
+    filters: {
+      categoryId: params.categoryId,
+      paymentStatus: params.paymentStatus || 'ALL',
+      dateFrom: params.dateFrom,
+      dateTo: params.dateTo,
+    },
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    ipAddress: params.ipAddress,
+  });
+  return payload;
+}
 
+function buildCashMovementsCsvPayload(overview: TreasuryOverviewDto): {
+  csv: string;
+  rowCount: number;
+} {
   const headers = [
     'ID',
     'Date mouvement',
@@ -565,9 +850,28 @@ export function exportCashMovementsCsv(params: {
     m.notes || '',
   ]);
 
+  return { csv: buildCsvDocument(headers, rows), rowCount: rows.length };
+}
+
+export function exportCashMovementsCsv(params: {
+  dateFrom?: string;
+  dateTo?: string;
+  direction?: string;
+  search?: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): { csv: string; rowCount: number } {
+  const overview = getTreasuryOverview({
+    dateFrom: params.dateFrom,
+    dateTo: params.dateTo,
+    direction: params.direction,
+    search: params.search,
+  });
+  const payload = buildCashMovementsCsvPayload(overview);
   recordExportAudit({
     resource: 'cash-movements',
-    rowCount: rows.length,
+    rowCount: payload.rowCount,
     filters: {
       direction: params.direction || 'ALL',
       dateFrom: params.dateFrom,
@@ -577,6 +881,82 @@ export function exportCashMovementsCsv(params: {
     actorLabel: params.actorLabel,
     ipAddress: params.ipAddress,
   });
+  return payload;
+}
+
+export async function exportCashMovementsCsvAsync(params: {
+  dateFrom?: string;
+  dateTo?: string;
+  direction?: string;
+  search?: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<{ csv: string; rowCount: number }> {
+  const overview = await getTreasuryOverviewAsync({
+    dateFrom: params.dateFrom,
+    dateTo: params.dateTo,
+    direction: params.direction,
+    search: params.search,
+  });
+  const payload = buildCashMovementsCsvPayload(overview);
+  await recordExportAuditAsync({
+    resource: 'cash-movements',
+    rowCount: payload.rowCount,
+    filters: {
+      direction: params.direction || 'ALL',
+      dateFrom: params.dateFrom,
+      dateTo: params.dateTo,
+    },
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    ipAddress: params.ipAddress,
+  });
+  return payload;
+}
+
+type AuditExportRow = {
+  id: number;
+  created_at: string;
+  actor_role: string;
+  actor_id: number | null;
+  actor_label: string;
+  action: string;
+  target_type: string | null;
+  target_id: number | null;
+  ip_address: string | null;
+  details_json: string | null;
+};
+
+function buildAuditLogsCsvPayload(rowsDb: AuditExportRow[]): {
+  csv: string;
+  rowCount: number;
+} {
+  const headers = [
+    'ID',
+    'Horodatage (UTC)',
+    'Rôle',
+    'ID acteur',
+    'Acteur',
+    'Code action',
+    'Type cible',
+    'ID cible',
+    'Adresse IP',
+    'Détails JSON',
+  ];
+
+  const rows = rowsDb.map((r) => [
+    Number(r.id),
+    r.created_at,
+    r.actor_role,
+    r.actor_id !== null && r.actor_id !== undefined ? Number(r.actor_id) : '',
+    r.actor_label,
+    r.action,
+    r.target_type || '',
+    r.target_id !== null && r.target_id !== undefined ? Number(r.target_id) : '',
+    r.ip_address || '',
+    r.details_json || '',
+  ]);
 
   return { csv: buildCsvDocument(headers, rows), rowCount: rows.length };
 }
@@ -613,14 +993,17 @@ export function exportAuditLogsCsv(params: {
   if (params.search && params.search.trim().length > 0) {
     const q = `%${params.search.trim()}%`;
     conditions.push(
-      "(actor_label LIKE ? OR action LIKE ? OR COALESCE(target_type, '') LIKE ? OR COALESCE(ip_address, '') LIKE ?)"
+      `(${sqlLowerLike('actor_label')} OR ${sqlLowerLike('action')} OR ${sqlLowerLike("COALESCE(target_type, '')")} OR ${sqlLowerLike("COALESCE(ip_address, '')")})`
     );
     queryParams.push(q, q, q, q);
   }
 
   const whereSql =
     conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  const safeLimit = Math.min(Math.max(1, Math.floor(params.limit || 5000)), 10000);
+  const safeLimit = Math.min(
+    Math.max(1, Math.floor(params.limit || 5000)),
+    10000
+  );
   queryParams.push(safeLimit);
 
   const rowsDb = db
@@ -632,48 +1015,12 @@ export function exportAuditLogsCsv(params: {
        ORDER BY id DESC
        LIMIT ?`
     )
-    .all(...queryParams) as Array<{
-    id: number;
-    created_at: string;
-    actor_role: string;
-    actor_id: number | null;
-    actor_label: string;
-    action: string;
-    target_type: string | null;
-    target_id: number | null;
-    ip_address: string | null;
-    details_json: string | null;
-  }>;
+    .all(...queryParams) as AuditExportRow[];
 
-  const headers = [
-    'ID',
-    'Horodatage (UTC)',
-    'Rôle',
-    'ID acteur',
-    'Acteur',
-    'Code action',
-    'Type cible',
-    'ID cible',
-    'Adresse IP',
-    'Détails JSON',
-  ];
-
-  const rows = rowsDb.map((r) => [
-    r.id,
-    r.created_at,
-    r.actor_role,
-    r.actor_id ?? '',
-    r.actor_label,
-    r.action,
-    r.target_type || '',
-    r.target_id ?? '',
-    r.ip_address || '',
-    r.details_json || '',
-  ]);
-
+  const payload = buildAuditLogsCsvPayload(rowsDb);
   recordExportAudit({
     resource: 'audit-logs',
-    rowCount: rows.length,
+    rowCount: payload.rowCount,
     filters: {
       role: params.role || 'ALL',
       dateFrom: params.dateFrom,
@@ -683,6 +1030,80 @@ export function exportAuditLogsCsv(params: {
     actorLabel: params.actorLabel,
     ipAddress: params.ipAddress,
   });
+  return payload;
+}
 
-  return { csv: buildCsvDocument(headers, rows), rowCount: rows.length };
+export async function exportAuditLogsCsvAsync(params: {
+  role?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  search?: string;
+  limit?: number;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<{ csv: string; rowCount: number }> {
+  const db = await getAsyncDb();
+  const conditions: string[] = [];
+  const queryParams: unknown[] = [];
+
+  if (
+    params.role &&
+    ['ADMIN', 'CLIENT', 'SYSTEM'].includes(params.role.toUpperCase())
+  ) {
+    conditions.push('actor_role = ?');
+    queryParams.push(params.role.toUpperCase());
+  }
+  if (params.dateFrom) {
+    conditions.push(
+      `${sqlDateOnlyExpr(db.engine, 'created_at')} >= ${sqlDateOnlyExpr(db.engine, '?')}`
+    );
+    queryParams.push(params.dateFrom);
+  }
+  if (params.dateTo) {
+    conditions.push(
+      `${sqlDateOnlyExpr(db.engine, 'created_at')} <= ${sqlDateOnlyExpr(db.engine, '?')}`
+    );
+    queryParams.push(params.dateTo);
+  }
+  if (params.search && params.search.trim().length > 0) {
+    const q = `%${params.search.trim()}%`;
+    conditions.push(
+      `(${sqlLowerLike('actor_label')} OR ${sqlLowerLike('action')} OR ${sqlLowerLike("COALESCE(target_type, '')")} OR ${sqlLowerLike("COALESCE(ip_address, '')")})`
+    );
+    queryParams.push(q, q, q, q);
+  }
+
+  const whereSql =
+    conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const safeLimit = Math.min(
+    Math.max(1, Math.floor(params.limit || 5000)),
+    10000
+  );
+  queryParams.push(safeLimit);
+
+  const rowsDb = await db.queryAll<AuditExportRow>(
+    `SELECT id, created_at, actor_role, actor_id, actor_label, action,
+            target_type, target_id, ip_address, details_json
+     FROM audit_logs
+     ${whereSql}
+     ORDER BY id DESC
+     LIMIT ?`,
+    queryParams
+  );
+
+  const payload = buildAuditLogsCsvPayload(rowsDb);
+  await recordExportAuditAsync({
+    resource: 'audit-logs',
+    rowCount: payload.rowCount,
+    filters: {
+      role: params.role || 'ALL',
+      dateFrom: params.dateFrom,
+      dateTo: params.dateTo,
+    },
+    actorId: params.actorId,
+    actorLabel: params.actorLabel,
+    ipAddress: params.ipAddress,
+  });
+  return payload;
 }

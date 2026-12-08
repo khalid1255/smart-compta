@@ -11,7 +11,6 @@
     "build": "vite build",
     "start": "NODE_ENV=production node server.ts",
     "test": "tsx --test backend/src/tests/*.test.ts",
-    "verify:pg-step-a": "node backend/src/scripts/verifyPostgresStepA.ts",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"
   },

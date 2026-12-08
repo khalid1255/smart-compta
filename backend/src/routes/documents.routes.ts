@@ -2,50 +2,51 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import multer from 'multer';
 import { z } from 'zod';
 import { getAppConfig } from '../config/env.ts';
+import { DatabaseBusyError } from '../database/types.ts';
+import { asyncHandler } from '../middleware/asyncHandler.ts';
 import { requireAdmin, requireClient } from '../middleware/auth.ts';
 import {
-  createDocumentCategory,
-  deleteClientDraftOrRejectedDocument,
-  deleteDocument,
+  createDocumentCategoryAsync,
+  deleteClientDraftOrRejectedDocumentAsync,
+  deleteDocumentAsync,
   DOCUMENT_LIFECYCLE_STATUSES,
   DocumentServiceError,
-  getAdminDocumentById,
-  getClientDocumentById,
-  getDocumentForDownload,
-  listAdminDocuments,
-  listClientDocuments,
-  listDocumentActivityHistory,
-  listDocumentCategories,
-  moveDocument,
-  renameDocument,
-  setDocumentArchived,
-  updateDocumentMetadata,
-  uploadDocument,
+  getAdminDocumentByIdAsync,
+  getClientDocumentByIdAsync,
+  getDocumentForDownloadAsync,
+  listAdminDocumentsAsync,
+  listClientDocumentsAsync,
+  listDocumentActivityHistoryAsync,
+  listDocumentCategoriesAsync,
+  moveDocumentAsync,
+  renameDocumentAsync,
+  setDocumentArchivedAsync,
+  updateDocumentMetadataAsync,
+  uploadDocumentAsync,
 } from '../services/documents.service.ts';
 import {
-  createDocumentFolder,
-  createGedCategory,
-  deleteDocumentFolder,
-  deleteGedCategory,
-  ensureCompanyDigitalFolderTree,
-  listCompanyFolderTree,
-  listGedCategories,
-  renameDocumentFolder,
-  updateGedCategory,
+  createDocumentFolderAsync,
+  createGedCategoryAsync,
+  deleteDocumentFolderAsync,
+  deleteGedCategoryAsync,
+  ensureCompanyDigitalFolderTreeAsync,
+  listCompanyFolderTreeAsync,
+  listGedCategoriesAsync,
+  renameDocumentFolderAsync,
+  updateGedCategoryAsync,
 } from '../services/documentFolders.service.ts';
 import {
-  addDocumentComment,
-  cancelDocumentRequest,
-  createDocumentRequest,
-  getDocumentTrackingDashboard,
-  listAdminDocumentRequests,
-  listAdminSubmissions,
-  listClientDocumentRequests,
-  listClientSubmissions,
-  reviewSubmission,
-  submitClientDocuments,
-  syncOverdueDocumentRequests,
-  updateDocumentRequest,
+  addDocumentCommentAsync,
+  cancelDocumentRequestAsync,
+  createDocumentRequestAsync,
+  getDocumentTrackingDashboardAsync,
+  listAdminDocumentRequestsAsync,
+  listAdminSubmissionsAsync,
+  listClientDocumentRequestsAsync,
+  listClientSubmissionsAsync,
+  reviewSubmissionAsync,
+  submitClientDocumentsAsync,
+  updateDocumentRequestAsync,
 } from '../services/documentWorkflow.service.ts';
 
 const optionalNullableInt = z.preprocess((val) => {
@@ -341,347 +342,446 @@ export function createDocumentsRouter(): Router {
   const router = Router();
 
   // ================= ADMIN LEGACY + GED CATEGORIES =================
-  router.get('/admin/documents/categories', requireAdmin, (_req, res) => {
-    res.json({ categories: listDocumentCategories() });
-  });
+  router.get(
+    '/admin/documents/categories',
+    requireAdmin,
+    asyncHandler(async (_req, res) => {
+      res.json({ categories: await listDocumentCategoriesAsync() });
+    })
+  );
 
-  router.post('/admin/documents/categories', requireAdmin, (req, res) => {
-    const parsed = createCategorySchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Catégorie invalide.',
-      });
-      return;
-    }
-
-    const actor = getAdminActor(req);
-    try {
-      const category = createDocumentCategory({
-        name: parsed.data.name,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.status(201).json({ category });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.post(
+    '/admin/documents/categories',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const parsed = createCategorySchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Catégorie invalide.',
+        });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la création de catégorie.' });
-    }
-  });
 
-  router.get('/admin/ged/categories', requireAdmin, (req, res) => {
-    const includeInactive = req.query.includeInactive === 'true';
-    res.json({
-      categories: listGedCategories({ includeInactive }),
-      statuses: DOCUMENT_LIFECYCLE_STATUSES,
-    });
-  });
+      const actor = getAdminActor(req);
+      try {
+        const category = await createDocumentCategoryAsync({
+          name: parsed.data.name,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.status(201).json({ category });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors de la création de catégorie.' });
+      }
+    })
+  );
 
-  router.post('/admin/ged/categories', requireAdmin, (req, res) => {
-    const parsed = gedCategoryBodySchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Catégorie GED invalide.',
+  router.get(
+    '/admin/ged/categories',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const includeInactive = req.query.includeInactive === 'true';
+      res.json({
+        categories: await listGedCategoriesAsync({ includeInactive }),
+        statuses: DOCUMENT_LIFECYCLE_STATUSES,
       });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      const category = createGedCategory({
-        name: parsed.data.name,
-        parentId: parsed.data.parentId ?? null,
-        description: parsed.data.description ?? null,
-        sortOrder: parsed.data.sortOrder,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.status(201).json({ category });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+    })
+  );
+
+  router.post(
+    '/admin/ged/categories',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const parsed = gedCategoryBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Catégorie GED invalide.',
+        });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la création de catégorie GED.' });
-    }
-  });
+      const actor = getAdminActor(req);
+      try {
+        const category = await createGedCategoryAsync({
+          name: parsed.data.name,
+          parentId: parsed.data.parentId ?? null,
+          description: parsed.data.description ?? null,
+          sortOrder: parsed.data.sortOrder,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.status(201).json({ category });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors de la création de catégorie GED.' });
+      }
+    })
+  );
 
-  router.put('/admin/ged/categories/:id', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant catégorie invalide.' });
-      return;
-    }
-    const parsed = gedCategoryBodySchema.partial().safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Paramètres catégorie invalides.',
-      });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      const category = updateGedCategory({
-        categoryId: id,
-        name: parsed.data.name,
-        parentId: parsed.data.parentId,
-        description: parsed.data.description,
-        sortOrder: parsed.data.sortOrder,
-        isActive: parsed.data.isActive,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ category });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.put(
+    '/admin/ged/categories/:id',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant catégorie invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la modification de catégorie.' });
-    }
-  });
-
-  router.delete('/admin/ged/categories/:id', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant catégorie invalide.' });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      deleteGedCategory({
-        categoryId: id,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ ok: true });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+      const parsed = gedCategoryBodySchema.partial().safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message || 'Paramètres catégorie invalides.',
+        });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la suppression de catégorie.' });
-    }
-  });
+      const actor = getAdminActor(req);
+      try {
+        const category = await updateGedCategoryAsync({
+          categoryId: id,
+          name: parsed.data.name,
+          parentId: parsed.data.parentId,
+          description: parsed.data.description,
+          sortOrder: parsed.data.sortOrder,
+          isActive: parsed.data.isActive,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ category });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors de la modification de catégorie.' });
+      }
+    })
+  );
+
+  router.delete(
+    '/admin/ged/categories/:id',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant catégorie invalide.' });
+        return;
+      }
+      const actor = getAdminActor(req);
+      try {
+        await deleteGedCategoryAsync({
+          categoryId: id,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors de la suppression de catégorie.' });
+      }
+    })
+  );
 
   // ================= ADMIN DIGITAL FOLDERS =================
-  router.get('/admin/ged/folders', requireAdmin, (req, res) => {
-    const companyId = parsePositiveQueryInt(req.query.companyId);
-    if (!companyId) {
-      res.status(400).json({ error: "L'identifiant entreprise est requis." });
-      return;
-    }
-    try {
-      const folders = listCompanyFolderTree(companyId, {
-        includeArchivedDocs: req.query.includeArchivedDocs === 'true',
-      });
-      res.json({ folders });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.get(
+    '/admin/ged/folders',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const companyId = parsePositiveQueryInt(req.query.companyId);
+      if (!companyId) {
+        res.status(400).json({ error: "L'identifiant entreprise est requis." });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors du chargement des dossiers.' });
-    }
-  });
+      try {
+        const folders = await listCompanyFolderTreeAsync(companyId, {
+          includeArchivedDocs: req.query.includeArchivedDocs === 'true',
+        });
+        res.json({ folders });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors du chargement des dossiers.' });
+      }
+    })
+  );
 
-  router.post('/admin/ged/folders/init-company', requireAdmin, (req, res) => {
-    const schema = z.object({
-      companyId: z.coerce.number().int().positive(),
-      year: z.coerce.number().int().min(2000).max(2100).optional(),
-      includeMonths: z.boolean().optional(),
-      includeCategories: z.boolean().optional(),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Paramètres d’initialisation invalides.' });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      const folders = ensureCompanyDigitalFolderTree({
-        ...parsed.data,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
+  router.post(
+    '/admin/ged/folders/init-company',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const schema = z.object({
+        companyId: z.coerce.number().int().positive(),
+        year: z.coerce.number().int().min(2000).max(2100).optional(),
+        includeMonths: z.boolean().optional(),
+        includeCategories: z.boolean().optional(),
       });
-      res.status(201).json({ folders });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Paramètres d’initialisation invalides.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de l’initialisation du dossier numérique.' });
-    }
-  });
+      const actor = getAdminActor(req);
+      try {
+        const folders = await ensureCompanyDigitalFolderTreeAsync({
+          ...parsed.data,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.status(201).json({ folders });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: 'Erreur lors de l’initialisation du dossier numérique.',
+        });
+      }
+    })
+  );
 
-  router.post('/admin/ged/folders', requireAdmin, (req, res) => {
-    const schema = z.object({
-      companyId: z.coerce.number().int().positive(),
-      parentId: optionalNullableInt,
-      name: z.string().trim().min(1).max(120),
-      folderType: z
-        .enum(['COMPANY_ROOT', 'YEAR', 'MONTH', 'CATEGORY', 'CUSTOM'])
-        .optional(),
-      year: optionalNullableYear,
-      month: optionalNullableMonth,
-      categoryName: optionalNullableString,
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Paramètres dossier invalides.',
+  router.post(
+    '/admin/ged/folders',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const schema = z.object({
+        companyId: z.coerce.number().int().positive(),
+        parentId: optionalNullableInt,
+        name: z.string().trim().min(1).max(120),
+        folderType: z
+          .enum(['COMPANY_ROOT', 'YEAR', 'MONTH', 'CATEGORY', 'CUSTOM'])
+          .optional(),
+        year: optionalNullableYear,
+        month: optionalNullableMonth,
+        categoryName: optionalNullableString,
       });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      const folder = createDocumentFolder({
-        ...parsed.data,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.status(201).json({ folder });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Paramètres dossier invalides.',
+        });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la création du dossier.' });
-    }
-  });
+      const actor = getAdminActor(req);
+      try {
+        const folder = await createDocumentFolderAsync({
+          ...parsed.data,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.status(201).json({ folder });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors de la création du dossier.' });
+      }
+    })
+  );
 
-  router.put('/admin/ged/folders/:id', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant dossier invalide.' });
-      return;
-    }
-    const schema = z.object({ name: z.string().trim().min(1).max(120) });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Nom de dossier invalide.' });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      const folder = renameDocumentFolder({
-        folderId: id,
-        name: parsed.data.name,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ folder });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.put(
+    '/admin/ged/folders/:id',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant dossier invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors du renommage du dossier.' });
-    }
-  });
+      const schema = z.object({ name: z.string().trim().min(1).max(120) });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Nom de dossier invalide.' });
+        return;
+      }
+      const actor = getAdminActor(req);
+      try {
+        const folder = await renameDocumentFolderAsync({
+          folderId: id,
+          name: parsed.data.name,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ folder });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors du renommage du dossier.' });
+      }
+    })
+  );
 
-  router.delete('/admin/ged/folders/:id', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant dossier invalide.' });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      deleteDocumentFolder({
-        folderId: id,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ ok: true });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.delete(
+    '/admin/ged/folders/:id',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant dossier invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la suppression du dossier.' });
-    }
-  });
+      const actor = getAdminActor(req);
+      try {
+        await deleteDocumentFolderAsync({
+          folderId: id,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors de la suppression du dossier.' });
+      }
+    })
+  );
 
   // ================= ADMIN GED DASHBOARD =================
-  router.get('/admin/ged/dashboard', requireAdmin, (_req, res) => {
-    res.json(getDocumentTrackingDashboard());
-  });
+  router.get(
+    '/admin/ged/dashboard',
+    requireAdmin,
+    asyncHandler(async (_req, res) => {
+      res.json(await getDocumentTrackingDashboardAsync());
+    })
+  );
 
   // ================= ADMIN DOCUMENTS CRUD + ACTIONS =================
-  router.get('/admin/documents', requireAdmin, (req, res) => {
-    const archivedRaw =
-      typeof req.query.archived === 'string'
-        ? req.query.archived.toUpperCase()
-        : undefined;
-    const archived =
-      archivedRaw === 'ARCHIVED' || archivedRaw === 'ALL'
-        ? archivedRaw
-        : 'ACTIVE';
+  router.get(
+    '/admin/documents',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const archivedRaw =
+        typeof req.query.archived === 'string'
+          ? req.query.archived.toUpperCase()
+          : undefined;
+      const archived =
+        archivedRaw === 'ARCHIVED' || archivedRaw === 'ALL'
+          ? archivedRaw
+          : 'ACTIVE';
 
-    const result = listAdminDocuments({
-      companyId: parsePositiveQueryInt(req.query.companyId),
-      category:
-        typeof req.query.category === 'string' ? req.query.category : undefined,
-      folderId: parsePositiveQueryInt(req.query.folderId),
-      year: parsePositiveQueryInt(req.query.year),
-      month: parsePositiveQueryInt(req.query.month),
-      accountingPeriod:
-        typeof req.query.accountingPeriod === 'string'
-          ? req.query.accountingPeriod
-          : undefined,
-      status: typeof req.query.status === 'string' ? req.query.status : undefined,
-      tag: typeof req.query.tag === 'string' ? req.query.tag : undefined,
-      sourceOrigin:
-        typeof req.query.sourceOrigin === 'string'
-          ? req.query.sourceOrigin
-          : undefined,
-      archived: req.query.archived ? archived : 'ALL',
-      dateFrom:
-        typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
-      dateTo:
-        typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
-      search:
-        typeof req.query.search === 'string' ? req.query.search : undefined,
-      page: Number(req.query.page || 1),
-      pageSize: Number(req.query.pageSize || 15),
-    });
-    res.json(result);
-  });
+      const result = await listAdminDocumentsAsync({
+        companyId: parsePositiveQueryInt(req.query.companyId),
+        category:
+          typeof req.query.category === 'string' ? req.query.category : undefined,
+        folderId: parsePositiveQueryInt(req.query.folderId),
+        year: parsePositiveQueryInt(req.query.year),
+        month: parsePositiveQueryInt(req.query.month),
+        accountingPeriod:
+          typeof req.query.accountingPeriod === 'string'
+            ? req.query.accountingPeriod
+            : undefined,
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        tag: typeof req.query.tag === 'string' ? req.query.tag : undefined,
+        sourceOrigin:
+          typeof req.query.sourceOrigin === 'string'
+            ? req.query.sourceOrigin
+            : undefined,
+        archived: req.query.archived ? archived : 'ALL',
+        dateFrom:
+          typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
+        dateTo:
+          typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
+        search:
+          typeof req.query.search === 'string' ? req.query.search : undefined,
+        page: Number(req.query.page || 1),
+        pageSize: Number(req.query.pageSize || 15),
+      });
+      res.json(result);
+    })
+  );
 
-  router.get('/admin/documents/:id', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document invalide.' });
-      return;
-    }
-    try {
-      const document = getAdminDocumentById(id);
-      const history = listDocumentActivityHistory(id);
-      res.json({ document, history });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.get(
+    '/admin/documents/:id',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors du chargement du document.' });
-    }
-  });
+      try {
+        const document = await getAdminDocumentByIdAsync(id);
+        const history = await listDocumentActivityHistoryAsync(id);
+        res.json({ document, history });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors du chargement du document.' });
+      }
+    })
+  );
 
   router.post(
     '/admin/documents',
     requireAdmin,
     handleUploadMiddleware,
-    (req, res) => {
+    asyncHandler(async (req, res, next) => {
       if (!req.file) {
         res.status(400).json({ error: 'Aucun fichier n’a été fourni.' });
         return;
@@ -699,7 +799,7 @@ export function createDocumentsRouter(): Router {
 
       const actor = getAdminActor(req);
       try {
-        const document = uploadDocument({
+        const document = await uploadDocumentAsync({
           companyId: parsed.data.companyId,
           title: parsed.data.title,
           category: parsed.data.category,
@@ -728,278 +828,350 @@ export function createDocumentsRouter(): Router {
           res.status(err.statusCode).json({ error: err.message });
           return;
         }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
         res.status(500).json({
           error: 'Erreur serveur lors du téléversement du document.',
         });
       }
-    }
+    })
   );
 
-  router.put('/admin/documents/:id', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document invalide.' });
-      return;
-    }
-
-    const parsed = updateMetadataSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error:
-          parsed.error.issues[0]?.message ||
-          'Métadonnées du document invalides.',
-      });
-      return;
-    }
-
-    const actor = getAdminActor(req);
-    try {
-      const document = updateDocumentMetadata({
-        documentId: id,
-        companyId: parsed.data.companyId,
-        title: parsed.data.title,
-        category: parsed.data.category,
-        description: parsed.data.description,
-        folderId: parsed.data.folderId,
-        year: parsed.data.year,
-        month: parsed.data.month,
-        accountingPeriod: parsed.data.accountingPeriod,
-        taxDeadlineId: parsed.data.taxDeadlineId,
-        invoiceId: parsed.data.invoiceId,
-        tags: parsed.data.tags,
-        clientComment: parsed.data.clientComment,
-        internalNotes: parsed.data.internalNotes,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ document });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.put(
+    '/admin/documents/:id',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
         return;
       }
-      res.status(500).json({
-        error: 'Erreur serveur lors de la mise à jour du document.',
+
+      const parsed = updateMetadataSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Métadonnées du document invalides.',
+        });
+        return;
+      }
+
+      const actor = getAdminActor(req);
+      try {
+        const document = await updateDocumentMetadataAsync({
+          documentId: id,
+          companyId: parsed.data.companyId,
+          title: parsed.data.title,
+          category: parsed.data.category,
+          description: parsed.data.description,
+          folderId: parsed.data.folderId,
+          year: parsed.data.year,
+          month: parsed.data.month,
+          accountingPeriod: parsed.data.accountingPeriod,
+          taxDeadlineId: parsed.data.taxDeadlineId,
+          invoiceId: parsed.data.invoiceId,
+          tags: parsed.data.tags,
+          clientComment: parsed.data.clientComment,
+          internalNotes: parsed.data.internalNotes,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ document });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: 'Erreur serveur lors de la mise à jour du document.',
+        });
+      }
+    })
+  );
+
+  router.patch(
+    '/admin/documents/:id/rename',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
+        return;
+      }
+      const schema = z.object({ title: z.string().trim().min(2).max(180) });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Le nouveau titre est invalide.' });
+        return;
+      }
+      const actor = getAdminActor(req);
+      try {
+        const document = await renameDocumentAsync({
+          documentId: id,
+          title: parsed.data.title,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ document });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors du renommage.' });
+      }
+    })
+  );
+
+  router.patch(
+    '/admin/documents/:id/move',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
+        return;
+      }
+      const schema = z.object({
+        folderId: optionalNullableInt,
+        category: z.string().trim().min(2).max(90).optional(),
+        year: optionalNullableYear,
+        month: optionalNullableMonth,
       });
-    }
-  });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Destination de classement invalide.' });
+        return;
+      }
+      const actor = getAdminActor(req);
+      try {
+        const document = await moveDocumentAsync({
+          documentId: id,
+          folderId: parsed.data.folderId,
+          category: parsed.data.category,
+          year: parsed.data.year,
+          month: parsed.data.month,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ document });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors du déplacement du document.' });
+      }
+    })
+  );
 
-  router.patch('/admin/documents/:id/rename', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document invalide.' });
-      return;
-    }
-    const schema = z.object({ title: z.string().trim().min(2).max(180) });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Le nouveau titre est invalide.' });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      const document = renameDocument({
-        documentId: id,
-        title: parsed.data.title,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
+  router.patch(
+    '/admin/documents/:id/archive',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
+        return;
+      }
+      const schema = z.object({ archived: z.boolean() });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "Paramètre d'archivage invalide." });
+        return;
+      }
+      const actor = getAdminActor(req);
+      try {
+        const document = await setDocumentArchivedAsync({
+          documentId: id,
+          archived: parsed.data.archived,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ document });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: "Erreur lors de l'archivage." });
+      }
+    })
+  );
+
+  router.post(
+    '/admin/documents/:id/comments',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
+        return;
+      }
+      const schema = z.object({
+        clientComment: optionalNullableString,
+        internalNotes: optionalNullableString,
       });
-      res.json({ document });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Commentaire invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors du renommage.' });
-    }
-  });
+      const actor = getAdminActor(req);
+      try {
+        const document = await addDocumentCommentAsync({
+          documentId: id,
+          clientComment: parsed.data.clientComment,
+          internalNotes: parsed.data.internalNotes,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ document });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors de la mise à jour des notes.' });
+      }
+    })
+  );
 
-  router.patch('/admin/documents/:id/move', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document invalide.' });
-      return;
-    }
-    const schema = z.object({
-      folderId: optionalNullableInt,
-      category: z.string().trim().min(2).max(90).optional(),
-      year: optionalNullableYear,
-      month: optionalNullableMonth,
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Destination de classement invalide.' });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      const document = moveDocument({
-        documentId: id,
-        folderId: parsed.data.folderId,
-        category: parsed.data.category,
-        year: parsed.data.year,
-        month: parsed.data.month,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ document });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.get(
+    '/admin/documents/:id/history',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors du déplacement du document.' });
-    }
-  });
+      try {
+        const history = await listDocumentActivityHistoryAsync(id);
+        res.json({ history });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: "Erreur lors du chargement de l'historique." });
+      }
+    })
+  );
 
-  router.patch('/admin/documents/:id/archive', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document invalide.' });
-      return;
-    }
-    const schema = z.object({ archived: z.boolean() });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: "Paramètre d'archivage invalide." });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      const document = setDocumentArchived({
-        documentId: id,
-        archived: parsed.data.archived,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ document });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.get(
+    '/admin/documents/:id/download',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
         return;
       }
-      res.status(500).json({ error: "Erreur lors de l'archivage." });
-    }
-  });
 
-  router.post('/admin/documents/:id/comments', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document invalide.' });
-      return;
-    }
-    const schema = z.object({
-      clientComment: optionalNullableString,
-      internalNotes: optionalNullableString,
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Commentaire invalide.' });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      const document = addDocumentComment({
-        documentId: id,
-        clientComment: parsed.data.clientComment,
-        internalNotes: parsed.data.internalNotes,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ document });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+      try {
+        const fileInfo = await getDocumentForDownloadAsync({ documentId: id });
+        const inline = req.query.inline === '1' || req.query.inline === 'true';
+        streamFileResponse(res, fileInfo, inline);
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors du téléchargement.' });
+      }
+    })
+  );
+
+  router.delete(
+    '/admin/documents/:id',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la mise à jour des notes.' });
-    }
-  });
 
-  router.get('/admin/documents/:id/history', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document invalide.' });
-      return;
-    }
-    try {
-      const history = listDocumentActivityHistory(id);
-      res.json({ history });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
+      const actor = getAdminActor(req);
+      try {
+        await deleteDocumentAsync({
+          documentId: id,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors de la suppression.' });
       }
-      res.status(500).json({ error: "Erreur lors du chargement de l'historique." });
-    }
-  });
-
-  router.get('/admin/documents/:id/download', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document invalide.' });
-      return;
-    }
-
-    try {
-      const fileInfo = getDocumentForDownload({ documentId: id });
-      const inline = req.query.inline === '1' || req.query.inline === 'true';
-      streamFileResponse(res, fileInfo, inline);
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
-      }
-      res.status(500).json({ error: 'Erreur lors du téléchargement.' });
-    }
-  });
-
-  router.delete('/admin/documents/:id', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document invalide.' });
-      return;
-    }
-
-    const actor = getAdminActor(req);
-    try {
-      deleteDocument({
-        documentId: id,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ ok: true });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
-      }
-      res.status(500).json({ error: 'Erreur lors de la suppression.' });
-    }
-  });
+    })
+  );
 
   // ================= ADMIN CLIENT SUBMISSIONS & DOCUMENT REQUESTS =================
-  router.get('/admin/document-submissions', requireAdmin, (req, res) => {
-    const items = listAdminSubmissions({
-      companyId: parsePositiveQueryInt(req.query.companyId),
-      status: typeof req.query.status === 'string' ? req.query.status : undefined,
-      category:
-        typeof req.query.category === 'string' ? req.query.category : undefined,
-      search: typeof req.query.search === 'string' ? req.query.search : undefined,
-    });
-    res.json({ items });
-  });
+  router.get(
+    '/admin/document-submissions',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const items = await listAdminSubmissionsAsync({
+        companyId: parsePositiveQueryInt(req.query.companyId),
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        category:
+          typeof req.query.category === 'string' ? req.query.category : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+      });
+      res.json({ items });
+    })
+  );
 
   router.patch(
     '/admin/document-submissions/:id/review',
     requireAdmin,
-    (req, res) => {
+    asyncHandler(async (req, res, next) => {
       const id = parseId(req.params.id);
       if (!id) {
         res.status(400).json({ error: 'Identifiant transmission invalide.' });
@@ -1014,7 +1186,7 @@ export function createDocumentsRouter(): Router {
       }
       const actor = getAdminActor(req);
       try {
-        const result = reviewSubmission({
+        const result = await reviewSubmissionAsync({
           submissionId: id,
           status: parsed.data.status,
           adminComment: parsed.data.adminComment,
@@ -1031,93 +1203,119 @@ export function createDocumentsRouter(): Router {
           res.status(err.statusCode).json({ error: err.message });
           return;
         }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
         res.status(500).json({
           error: 'Erreur lors de la validation du document transmis.',
         });
       }
-    }
+    })
   );
 
-  router.get('/admin/document-requests', requireAdmin, (req, res) => {
-    const items = listAdminDocumentRequests({
-      companyId: parsePositiveQueryInt(req.query.companyId),
-      status: typeof req.query.status === 'string' ? req.query.status : undefined,
-      search: typeof req.query.search === 'string' ? req.query.search : undefined,
-    });
-    res.json({ items });
-  });
+  router.get(
+    '/admin/document-requests',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const items = await listAdminDocumentRequestsAsync({
+        companyId: parsePositiveQueryInt(req.query.companyId),
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+      });
+      res.json({ items });
+    })
+  );
 
-  router.post('/admin/document-requests', requireAdmin, (req, res) => {
-    const parsed = createRequestSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error:
-          parsed.error.issues[0]?.message ||
-          'Paramètres de demande de document invalides.',
-      });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      const result = createDocumentRequest({
-        companyId: parsed.data.companyId,
-        title: parsed.data.title,
-        description: parsed.data.description,
-        category: parsed.data.category,
-        periodLabel: parsed.data.periodLabel,
-        dueDate: parsed.data.dueDate,
-        adminComment: parsed.data.adminComment,
-        internalNotes: parsed.data.internalNotes,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.status(201).json(result);
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.post(
+    '/admin/document-requests',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const parsed = createRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Paramètres de demande de document invalides.',
+        });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la création de la demande.' });
-    }
-  });
+      const actor = getAdminActor(req);
+      try {
+        const result = await createDocumentRequestAsync({
+          companyId: parsed.data.companyId,
+          title: parsed.data.title,
+          description: parsed.data.description,
+          category: parsed.data.category,
+          periodLabel: parsed.data.periodLabel,
+          dueDate: parsed.data.dueDate,
+          adminComment: parsed.data.adminComment,
+          internalNotes: parsed.data.internalNotes,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.status(201).json(result);
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors de la création de la demande.' });
+      }
+    })
+  );
 
-  router.put('/admin/document-requests/:id', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant demande invalide.' });
-      return;
-    }
-    const parsed = updateRequestSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Mise à jour demande invalide.',
-      });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      const request = updateDocumentRequest({
-        requestId: id,
-        ...parsed.data,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ request });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.put(
+    '/admin/document-requests/:id',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant demande invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la modification de la demande.' });
-    }
-  });
+      const parsed = updateRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Mise à jour demande invalide.',
+        });
+        return;
+      }
+      const actor = getAdminActor(req);
+      try {
+        const request = await updateDocumentRequestAsync({
+          requestId: id,
+          ...parsed.data,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ request });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: 'Erreur lors de la modification de la demande.',
+        });
+      }
+    })
+  );
 
   router.post(
     '/admin/document-requests/:id/cancel',
     requireAdmin,
-    (req, res) => {
+    asyncHandler(async (req, res, next) => {
       const id = parseId(req.params.id);
       if (!id) {
         res.status(400).json({ error: 'Identifiant demande invalide.' });
@@ -1125,7 +1323,7 @@ export function createDocumentsRouter(): Router {
       }
       const actor = getAdminActor(req);
       try {
-        const request = cancelDocumentRequest({
+        const request = await cancelDocumentRequestAsync({
           requestId: id,
           actorId: actor.id,
           actorLabel: actor.label,
@@ -1137,75 +1335,97 @@ export function createDocumentsRouter(): Router {
           res.status(err.statusCode).json({ error: err.message });
           return;
         }
-        res.status(500).json({ error: "Erreur lors de l'annulation de la demande." });
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({
+          error: "Erreur lors de l'annulation de la demande.",
+        });
       }
-    }
+    })
   );
 
   // ================= CLIENT ROUTES (STRICTLY COMPANY-ISOLATED) =================
-  router.get('/client/ged/categories', requireClient, (_req, res) => {
-    res.json({ categories: listGedCategories() });
-  });
+  router.get(
+    '/client/ged/categories',
+    requireClient,
+    asyncHandler(async (_req, res) => {
+      res.json({ categories: await listGedCategoriesAsync() });
+    })
+  );
 
-  router.get('/client/ged/folders', requireClient, (req, res) => {
-    if (req.auth?.role !== 'CLIENT') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
-    try {
-      const folders = listCompanyFolderTree(req.auth.companyId, {
-        includeArchivedDocs: false,
-      });
-      res.json({ folders });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.get(
+    '/client/ged/folders',
+    requireClient,
+    asyncHandler(async (req, res, next) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors du chargement des dossiers.' });
-    }
-  });
+      try {
+        const folders = await listCompanyFolderTreeAsync(req.auth.companyId, {
+          includeArchivedDocs: false,
+        });
+        res.json({ folders });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors du chargement des dossiers.' });
+      }
+    })
+  );
 
-  router.get('/client/documents', requireClient, (req, res) => {
-    if (req.auth?.role !== 'CLIENT') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
+  router.get(
+    '/client/documents',
+    requireClient,
+    asyncHandler(async (req, res) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
+        return;
+      }
 
-    const result = listClientDocuments(req.auth.companyId, {
-      category:
-        typeof req.query.category === 'string' ? req.query.category : undefined,
-      folderId: parsePositiveQueryInt(req.query.folderId),
-      year: parsePositiveQueryInt(req.query.year),
-      month: parsePositiveQueryInt(req.query.month),
-      accountingPeriod:
-        typeof req.query.accountingPeriod === 'string'
-          ? req.query.accountingPeriod
-          : undefined,
-      status: typeof req.query.status === 'string' ? req.query.status : undefined,
-      tag: typeof req.query.tag === 'string' ? req.query.tag : undefined,
-      sourceOrigin:
-        typeof req.query.sourceOrigin === 'string'
-          ? req.query.sourceOrigin
-          : undefined,
-      dateFrom:
-        typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
-      dateTo:
-        typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
-      search:
-        typeof req.query.search === 'string' ? req.query.search : undefined,
-      page: Number(req.query.page || 1),
-      pageSize: Number(req.query.pageSize || 20),
-    });
+      const result = await listClientDocumentsAsync(req.auth.companyId, {
+        category:
+          typeof req.query.category === 'string' ? req.query.category : undefined,
+        folderId: parsePositiveQueryInt(req.query.folderId),
+        year: parsePositiveQueryInt(req.query.year),
+        month: parsePositiveQueryInt(req.query.month),
+        accountingPeriod:
+          typeof req.query.accountingPeriod === 'string'
+            ? req.query.accountingPeriod
+            : undefined,
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        tag: typeof req.query.tag === 'string' ? req.query.tag : undefined,
+        sourceOrigin:
+          typeof req.query.sourceOrigin === 'string'
+            ? req.query.sourceOrigin
+            : undefined,
+        dateFrom:
+          typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
+        dateTo:
+          typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
+        search:
+          typeof req.query.search === 'string' ? req.query.search : undefined,
+        page: Number(req.query.page || 1),
+        pageSize: Number(req.query.pageSize || 20),
+      });
 
-    res.json(result);
-  });
+      res.json(result);
+    })
+  );
 
   router.post(
     '/client/documents/submit',
     requireClient,
     handleMultiUploadMiddleware,
-    (req, res) => {
+    asyncHandler(async (req, res, next) => {
       if (req.auth?.role !== 'CLIENT') {
         res.status(403).json({ error: 'Accès refusé.' });
         return;
@@ -1231,7 +1451,7 @@ export function createDocumentsRouter(): Router {
       }
 
       try {
-        const result = submitClientDocuments({
+        const result = await submitClientDocumentsAsync({
           companyId: req.auth.companyId,
           title: parsed.data.title,
           category: parsed.data.category,
@@ -1256,141 +1476,185 @@ export function createDocumentsRouter(): Router {
           res.status(err.statusCode).json({ error: err.message });
           return;
         }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
         res.status(500).json({
           error: 'Erreur lors de la transmission de vos documents.',
         });
       }
-    }
+    })
   );
 
-  router.get('/client/documents/:id', requireClient, (req, res) => {
-    if (req.auth?.role !== 'CLIENT') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document invalide.' });
-      return;
-    }
-    try {
-      const document = getClientDocumentById(req.auth.companyId, id);
-      const history = listDocumentActivityHistory(id, {
-        isClient: true,
-        companyId: req.auth.companyId,
-      });
-      res.json({ document, history });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.get(
+    '/client/documents/:id',
+    requireClient,
+    asyncHandler(async (req, res, next) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors du chargement du document.' });
-    }
-  });
-
-  router.get('/client/documents/:id/history', requireClient, (req, res) => {
-    if (req.auth?.role !== 'CLIENT') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document invalide.' });
-      return;
-    }
-    try {
-      const history = listDocumentActivityHistory(id, {
-        isClient: true,
-        companyId: req.auth.companyId,
-      });
-      res.json({ history });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
         return;
       }
-      res.status(500).json({ error: "Erreur lors du chargement de l'historique." });
-    }
-  });
+      try {
+        const document = await getClientDocumentByIdAsync(req.auth.companyId, id);
+        const history = await listDocumentActivityHistoryAsync(id, {
+          isClient: true,
+          companyId: req.auth.companyId,
+        });
+        res.json({ document, history });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors du chargement du document.' });
+      }
+    })
+  );
 
-  router.get('/client/documents/:id/download', requireClient, (req, res) => {
-    if (req.auth?.role !== 'CLIENT') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
-
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document invalide.' });
-      return;
-    }
-
-    try {
-      const fileInfo = getDocumentForDownload({
-        documentId: id,
-        requiredCompanyId: req.auth.companyId,
-      });
-      const inline = req.query.inline === '1' || req.query.inline === 'true';
-      streamFileResponse(res, fileInfo, inline);
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+  router.get(
+    '/client/documents/:id/history',
+    requireClient,
+    asyncHandler(async (req, res, next) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors du téléchargement.' });
-    }
-  });
-
-  router.delete('/client/documents/:id', requireClient, (req, res) => {
-    if (req.auth?.role !== 'CLIENT') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document invalide.' });
-      return;
-    }
-    try {
-      deleteClientDraftOrRejectedDocument({
-        companyId: req.auth.companyId,
-        documentId: id,
-        actorLabel: `${req.auth.client.companyName} (${req.auth.client.ifNumber})`,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ ok: true });
-    } catch (err) {
-      if (err instanceof DocumentServiceError) {
-        res.status(err.statusCode).json({ error: err.message });
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
         return;
       }
-      res.status(500).json({ error: 'Erreur lors de la suppression.' });
-    }
-  });
+      try {
+        const history = await listDocumentActivityHistoryAsync(id, {
+          isClient: true,
+          companyId: req.auth.companyId,
+        });
+        res.json({ history });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: "Erreur lors du chargement de l'historique." });
+      }
+    })
+  );
 
-  router.get('/client/submissions', requireClient, (req, res) => {
-    if (req.auth?.role !== 'CLIENT') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
-    const items = listClientSubmissions(req.auth.companyId, {
-      status: typeof req.query.status === 'string' ? req.query.status : undefined,
-      search: typeof req.query.search === 'string' ? req.query.search : undefined,
-    });
-    res.json({ items });
-  });
+  router.get(
+    '/client/documents/:id/download',
+    requireClient,
+    asyncHandler(async (req, res, next) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
+        return;
+      }
 
-  router.get('/client/document-requests', requireClient, (req, res) => {
-    if (req.auth?.role !== 'CLIENT') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
-    const items = listClientDocumentRequests(req.auth.companyId, {
-      status: typeof req.query.status === 'string' ? req.query.status : undefined,
-    });
-    res.json({ items });
-  });
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
+        return;
+      }
+
+      try {
+        const fileInfo = await getDocumentForDownloadAsync({
+          documentId: id,
+          requiredCompanyId: req.auth.companyId,
+        });
+        const inline = req.query.inline === '1' || req.query.inline === 'true';
+        streamFileResponse(res, fileInfo, inline);
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors du téléchargement.' });
+      }
+    })
+  );
+
+  router.delete(
+    '/client/documents/:id',
+    requireClient,
+    asyncHandler(async (req, res, next) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
+        return;
+      }
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document invalide.' });
+        return;
+      }
+      try {
+        await deleteClientDraftOrRejectedDocumentAsync({
+          companyId: req.auth.companyId,
+          documentId: id,
+          actorLabel: `${req.auth.client.companyName} (${req.auth.client.ifNumber})`,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof DocumentServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        res.status(500).json({ error: 'Erreur lors de la suppression.' });
+      }
+    })
+  );
+
+  router.get(
+    '/client/submissions',
+    requireClient,
+    asyncHandler(async (req, res) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
+        return;
+      }
+      const items = await listClientSubmissionsAsync(req.auth.companyId, {
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+      });
+      res.json({ items });
+    })
+  );
+
+  router.get(
+    '/client/document-requests',
+    requireClient,
+    asyncHandler(async (req, res) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
+        return;
+      }
+      const items = await listClientDocumentRequestsAsync(req.auth.companyId, {
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+      });
+      res.json({ items });
+    })
+  );
 
   return router;
 }

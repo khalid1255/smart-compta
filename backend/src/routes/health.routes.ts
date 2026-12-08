@@ -1,15 +1,24 @@
 import { Router } from 'express';
-import { getDb } from '../database/connection.ts';
+import { getAsyncDb } from '../database/connection.ts';
 
 export function createHealthRouter(): Router {
   const router = Router();
 
-  router.get('/health', (_req, res) => {
+  router.get('/health', async (_req, res) => {
     try {
-      const db = getDb();
-      const row = db.prepare('SELECT 1 as ok').get() as { ok: number };
+      const db = await getAsyncDb();
+      const healthy = await db.ping();
+      if (!healthy) {
+        res.status(503).json({
+          status: 'degraded',
+          service: 'SMART COMPTA',
+          timezone: 'Africa/Casablanca',
+          timestamp: new Date().toISOString(),
+        });
+        return;
+      }
       res.json({
-        status: row.ok === 1 ? 'ok' : 'degraded',
+        status: 'ok',
         service: 'SMART COMPTA',
         timezone: 'Africa/Casablanca',
         timestamp: new Date().toISOString(),

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { getAppConfig } from '../config/env.ts';
-import { getDb } from '../database/connection.ts';
-import { recordAuditLog } from './audit.service.ts';
+import { getAsyncDb, getDb } from '../database/connection.ts';
+import { recordAuditLog, recordAuditLogAsync } from './audit.service.ts';
 
 export const GOOGLE_DRIVE_SCOPES = [
   'https://www.googleapis.com/auth/drive',
@@ -111,7 +111,7 @@ const defaultGoogleOAuthTransport: GoogleOAuthTransport = {
     if (!response.ok || typeof json.access_token !== 'string') {
       const errCode = typeof json.error === 'string' ? json.error : 'oauth_error';
       if (errCode === 'invalid_grant') {
-        markDriveConnectionError(
+        await markDriveConnectionErrorAsync(
           "Le jeton d'accès Google Drive a expiré ou a été révoqué. Veuillez reconnecter le compte Google du cabinet."
         );
       }
@@ -251,14 +251,15 @@ function hashOAuthState(rawState: string): string {
   return crypto.createHash('sha256').update(rawState, 'utf8').digest('hex');
 }
 
-function markDriveConnectionError(message: string): void {
+async function markDriveConnectionErrorAsync(message: string): Promise<void> {
   try {
-    const db = getDb();
-    db.prepare(
+    const db = await getAsyncDb();
+    await db.execute(
       `UPDATE google_drive_connections
-       SET status = 'ERROR', last_sync_error = ?, updated_at = datetime('now')
-       WHERE id = 1`
-    ).run(message);
+       SET status = 'ERROR', last_sync_error = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = 1`,
+      [message]
+    );
   } catch {
     // Ignore DB errors inside error marker
   }
@@ -281,6 +282,25 @@ export interface GoogleDriveStatusDto {
   lastSyncError: string | null;
 }
 
+type DriveConnectionRow = {
+  google_email: string | null;
+  google_display_name: string | null;
+  root_folder_id: string | null;
+  root_folder_name: string | null;
+  encrypted_refresh_token: string | null;
+  status: 'CONNECTED' | 'DISCONNECTED' | 'ERROR';
+  connected_at: string | null;
+  last_sync_at: string | null;
+  last_sync_status: string | null;
+  last_sync_error: string | null;
+};
+
+const SELECT_DRIVE_CONNECTION_STATUS_SQL = `SELECT google_email, google_display_name, root_folder_id, root_folder_name,
+        encrypted_refresh_token, status, connected_at,
+        last_sync_at, last_sync_status, last_sync_error
+ FROM google_drive_connections
+ WHERE id = 1`;
+
 const GOOGLE_CLIENT_ID_REGEX =
   /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/;
 
@@ -297,7 +317,14 @@ function isValidOAuthHttpUrl(value: string): boolean {
   }
 }
 
-export function getGoogleDriveStatus(requestOrigin?: string): GoogleDriveStatusDto {
+function resolveDriveConfigChecks(requestOrigin?: string): {
+  config: ReturnType<typeof getAppConfig>;
+  missingEnvVars: string[];
+  hasValidClientId: boolean;
+  encryptionConfigured: boolean;
+  expectedRedirectUri: string | null;
+  hasValidRedirectUri: boolean;
+} {
   const config = getAppConfig();
   const missingEnvVars: string[] = [];
   const hasValidClientId =
@@ -323,7 +350,9 @@ export function getGoogleDriveStatus(requestOrigin?: string): GoogleDriveStatusD
 
   const expectedRedirectUri =
     config.googleOauthRedirectUri ||
-    (requestOrigin ? `${requestOrigin}/api/admin/google-drive/oauth/callback` : null);
+    (requestOrigin
+      ? `${requestOrigin}/api/admin/google-drive/oauth/callback`
+      : null);
 
   const hasValidRedirectUri =
     Boolean(expectedRedirectUri) &&
@@ -335,32 +364,22 @@ export function getGoogleDriveStatus(requestOrigin?: string): GoogleDriveStatusD
     missingEnvVars.push('GOOGLE_OAUTH_REDIRECT_URI (URL http/https invalide)');
   }
 
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT google_email, google_display_name, root_folder_id, root_folder_name,
-              encrypted_refresh_token, status, connected_at,
-              last_sync_at, last_sync_status, last_sync_error
-       FROM google_drive_connections
-       WHERE id = 1`
-    )
-    .get() as
-    | {
-        google_email: string | null;
-        google_display_name: string | null;
-        root_folder_id: string | null;
-        root_folder_name: string | null;
-        encrypted_refresh_token: string | null;
-        status: 'CONNECTED' | 'DISCONNECTED' | 'ERROR';
-        connected_at: string | null;
-        last_sync_at: string | null;
-        last_sync_status: string | null;
-        last_sync_error: string | null;
-      }
-    | undefined;
+  return {
+    config,
+    missingEnvVars,
+    hasValidClientId,
+    encryptionConfigured,
+    expectedRedirectUri,
+    hasValidRedirectUri,
+  };
+}
 
+function buildDriveStatusDto(
+  checks: ReturnType<typeof resolveDriveConfigChecks>,
+  row: DriveConnectionRow | null | undefined
+): GoogleDriveStatusDto {
   const effectiveRootFolderId =
-    row?.root_folder_id || config.googleDriveLegalRootFolderId || null;
+    row?.root_folder_id || checks.config.googleDriveLegalRootFolderId || null;
 
   const connected = Boolean(
     row && row.status === 'CONNECTED' && row.encrypted_refresh_token
@@ -368,13 +387,13 @@ export function getGoogleDriveStatus(requestOrigin?: string): GoogleDriveStatusD
 
   return {
     oauthConfigured:
-      hasValidClientId &&
-      Boolean(config.googleClientSecret) &&
-      encryptionConfigured &&
-      hasValidRedirectUri,
-    encryptionConfigured,
-    missingEnvVars,
-    expectedRedirectUri,
+      checks.hasValidClientId &&
+      Boolean(checks.config.googleClientSecret) &&
+      checks.encryptionConfigured &&
+      checks.hasValidRedirectUri,
+    encryptionConfigured: checks.encryptionConfigured,
+    missingEnvVars: checks.missingEnvVars,
+    expectedRedirectUri: checks.expectedRedirectUri,
     connected,
     status: row?.status || 'DISCONNECTED',
     googleEmail: row?.google_email || null,
@@ -388,13 +407,37 @@ export function getGoogleDriveStatus(requestOrigin?: string): GoogleDriveStatusD
   };
 }
 
-export function startGoogleDriveOAuth(params: {
-  adminId: number | null;
+export function getGoogleDriveStatus(
+  requestOrigin?: string
+): GoogleDriveStatusDto {
+  const checks = resolveDriveConfigChecks(requestOrigin);
+  const db = getDb();
+  const row = db
+    .prepare(SELECT_DRIVE_CONNECTION_STATUS_SQL)
+    .get() as DriveConnectionRow | undefined;
+
+  return buildDriveStatusDto(checks, row);
+}
+
+export async function getGoogleDriveStatusAsync(
+  requestOrigin?: string
+): Promise<GoogleDriveStatusDto> {
+  const checks = resolveDriveConfigChecks(requestOrigin);
+  const db = await getAsyncDb();
+  const row = await db.queryOne<DriveConnectionRow>(
+    SELECT_DRIVE_CONNECTION_STATUS_SQL
+  );
+
+  return buildDriveStatusDto(checks, row);
+}
+
+function validateOAuthStartParams(params: {
   sessionId: number;
   requestOrigin?: string;
-  actorLabel: string;
-  ipAddress: string | null;
-}): { authorizationUrl: string; redirectUri: string } {
+}): {
+  config: ReturnType<typeof getAppConfig>;
+  redirectUri: string;
+} {
   const config = getAppConfig();
   if (!config.googleClientId || !config.googleClientSecret) {
     throw new LegalDriveError(
@@ -418,7 +461,7 @@ export function startGoogleDriveOAuth(params: {
 
   if (!redirectUri) {
     throw new LegalDriveError(
-      "URL de redirection OAuth introuvable. Définissez GOOGLE_OAUTH_REDIRECT_URI ou APP_URL sur le serveur.",
+      'URL de redirection OAuth introuvable. Définissez GOOGLE_OAUTH_REDIRECT_URI ou APP_URL sur le serveur.',
       503
     );
   }
@@ -436,30 +479,50 @@ export function startGoogleDriveOAuth(params: {
     );
   }
 
-  const db = getDb();
-  const rawState = crypto.randomBytes(32).toString('base64url');
-  const stateHash = hashOAuthState(rawState);
-  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  return { config, redirectUri };
+}
 
-  db.prepare(
-    `DELETE FROM google_oauth_states WHERE expires_at < datetime('now') OR used_at IS NOT NULL`
-  ).run();
-
-  db.prepare(
-    `INSERT INTO google_oauth_states (state_hash, admin_id, session_id, redirect_uri, expires_at)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(stateHash, params.adminId, params.sessionId, redirectUri, expiresAt);
-
+function buildGoogleOAuthUrl(params: {
+  clientId: string;
+  redirectUri: string;
+  rawState: string;
+}): string {
   const authParams = new URLSearchParams({
-    client_id: config.googleClientId,
-    redirect_uri: redirectUri,
+    client_id: params.clientId,
+    redirect_uri: params.redirectUri,
     response_type: 'code',
     scope: GOOGLE_DRIVE_SCOPES.join(' '),
     access_type: 'offline',
     include_granted_scopes: 'true',
     prompt: 'consent',
-    state: rawState,
+    state: params.rawState,
   });
+  return `https://accounts.google.com/o/oauth2/v2/auth?${authParams.toString()}`;
+}
+
+export function startGoogleDriveOAuth(params: {
+  adminId: number | null;
+  sessionId: number;
+  requestOrigin?: string;
+  actorLabel: string;
+  ipAddress: string | null;
+}): { authorizationUrl: string; redirectUri: string } {
+  const { config, redirectUri } = validateOAuthStartParams(params);
+
+  const db = getDb();
+  const rawState = crypto.randomBytes(32).toString('base64url');
+  const stateHash = hashOAuthState(rawState);
+  const nowIso = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+  db.prepare(
+    `DELETE FROM google_oauth_states WHERE expires_at < ? OR used_at IS NOT NULL`
+  ).run(nowIso);
+
+  db.prepare(
+    `INSERT INTO google_oauth_states (state_hash, admin_id, session_id, redirect_uri, expires_at)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run(stateHash, params.adminId, params.sessionId, redirectUri, expiresAt);
 
   recordAuditLog({
     actorRole: 'ADMIN',
@@ -472,7 +535,57 @@ export function startGoogleDriveOAuth(params: {
   });
 
   return {
-    authorizationUrl: `https://accounts.google.com/o/oauth2/v2/auth?${authParams.toString()}`,
+    authorizationUrl: buildGoogleOAuthUrl({
+      clientId: config.googleClientId,
+      redirectUri,
+      rawState,
+    }),
+    redirectUri,
+  };
+}
+
+export async function startGoogleDriveOAuthAsync(params: {
+  adminId: number | null;
+  sessionId: number;
+  requestOrigin?: string;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<{ authorizationUrl: string; redirectUri: string }> {
+  const { config, redirectUri } = validateOAuthStartParams(params);
+
+  const db = await getAsyncDb();
+  const rawState = crypto.randomBytes(32).toString('base64url');
+  const stateHash = hashOAuthState(rawState);
+  const nowIso = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+  await db.execute(
+    `DELETE FROM google_oauth_states WHERE expires_at < ? OR used_at IS NOT NULL`,
+    [nowIso]
+  );
+
+  await db.execute(
+    `INSERT INTO google_oauth_states (state_hash, admin_id, session_id, redirect_uri, expires_at)
+     VALUES (?, ?, ?, ?, ?)`,
+    [stateHash, params.adminId, params.sessionId, redirectUri, expiresAt]
+  );
+
+  await recordAuditLogAsync({
+    actorRole: 'ADMIN',
+    actorId: params.adminId,
+    actorLabel: params.actorLabel,
+    action: 'DRIVE_OAUTH_START',
+    targetType: 'google_drive_connection',
+    targetId: 1,
+    ipAddress: params.ipAddress,
+  });
+
+  return {
+    authorizationUrl: buildGoogleOAuthUrl({
+      clientId: config.googleClientId,
+      redirectUri,
+      rawState,
+    }),
     redirectUri,
   };
 }
@@ -504,26 +617,23 @@ export async function completeGoogleDriveOAuthCallback(params: {
     );
   }
 
-  const db = getDb();
+  const db = await getAsyncDb();
   const stateHash = hashOAuthState(params.state);
 
-  const stateRow = db.transaction(() => {
-    const row = db
-      .prepare(
-        `SELECT id, admin_id, session_id, redirect_uri, expires_at, used_at
-         FROM google_oauth_states
-         WHERE state_hash = ?`
-      )
-      .get(stateHash) as
-      | {
-          id: number;
-          admin_id: number | null;
-          session_id: number | null;
-          redirect_uri: string;
-          expires_at: string;
-          used_at: string | null;
-        }
-      | undefined;
+  const stateRow = await db.transaction(async (tx) => {
+    const row = await tx.queryOne<{
+      id: number;
+      admin_id: number | null;
+      session_id: number | null;
+      redirect_uri: string;
+      expires_at: string;
+      used_at: string | null;
+    }>(
+      `SELECT id, admin_id, session_id, redirect_uri, expires_at, used_at
+       FROM google_oauth_states
+       WHERE state_hash = ?`,
+      [stateHash]
+    );
 
     if (!row || row.used_at !== null) {
       throw new LegalDriveError(
@@ -539,7 +649,11 @@ export async function completeGoogleDriveOAuthCallback(params: {
       );
     }
 
-    if (row.session_id === null || params.currentSessionId !== row.session_id) {
+    const rowSessionId =
+      row.session_id !== null && row.session_id !== undefined
+        ? Number(row.session_id)
+        : null;
+    if (rowSessionId === null || params.currentSessionId !== rowSessionId) {
       throw new LegalDriveError(
         'Session administrateur incohérente pour ce retour OAuth.',
         403
@@ -547,19 +661,29 @@ export async function completeGoogleDriveOAuthCallback(params: {
     }
 
     const expectedAdminId = params.currentAdminId ?? null;
-    if (row.admin_id !== expectedAdminId) {
+    const rowAdminId =
+      row.admin_id !== null && row.admin_id !== undefined
+        ? Number(row.admin_id)
+        : null;
+    if (rowAdminId !== expectedAdminId) {
       throw new LegalDriveError(
         'Session administrateur incohérente pour ce retour OAuth.',
         403
       );
     }
 
-    db.prepare(
-      `UPDATE google_oauth_states SET used_at = datetime('now') WHERE id = ?`
-    ).run(row.id);
+    await tx.execute(
+      `UPDATE google_oauth_states SET used_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [Number(row.id)]
+    );
 
-    return row;
-  })();
+    return {
+      ...row,
+      id: Number(row.id),
+      admin_id: rowAdminId,
+      session_id: rowSessionId,
+    };
+  });
 
   const tokenData = await activeOAuthTransport.exchangeCodeForTokens({
     code: params.code,
@@ -568,20 +692,16 @@ export async function completeGoogleDriveOAuthCallback(params: {
     redirectUri: stateRow.redirect_uri,
   });
 
-  const existingConn = db
-    .prepare(
-      `SELECT encrypted_refresh_token, token_iv, token_auth_tag, root_folder_id, root_folder_name
-       FROM google_drive_connections WHERE id = 1`
-    )
-    .get() as
-    | {
-        encrypted_refresh_token: string | null;
-        token_iv: string | null;
-        token_auth_tag: string | null;
-        root_folder_id: string | null;
-        root_folder_name: string | null;
-      }
-    | undefined;
+  const existingConn = await db.queryOne<{
+    encrypted_refresh_token: string | null;
+    token_iv: string | null;
+    token_auth_tag: string | null;
+    root_folder_id: string | null;
+    root_folder_name: string | null;
+  }>(
+    `SELECT encrypted_refresh_token, token_iv, token_auth_tag, root_folder_id, root_folder_name
+     FROM google_drive_connections WHERE id = 1`
+  );
 
   let encryptedToken: { ciphertext: string; iv: string; authTag: string };
   if (tokenData.refreshToken) {
@@ -618,12 +738,12 @@ export async function completeGoogleDriveOAuthCallback(params: {
     config.googleDriveLegalRootFolderId ||
     null;
 
-  db.prepare(
+  await db.execute(
     `INSERT INTO google_drive_connections (
        id, connected_by_admin_id, google_email, google_display_name,
        root_folder_id, root_folder_name, encrypted_refresh_token, token_iv, token_auth_tag,
        scopes, status, connected_at, last_sync_error, updated_at
-     ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONNECTED', datetime('now'), NULL, datetime('now'))
+     ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONNECTED', CURRENT_TIMESTAMP, NULL, CURRENT_TIMESTAMP)
      ON CONFLICT(id) DO UPDATE SET
        connected_by_admin_id = excluded.connected_by_admin_id,
        google_email = excluded.google_email,
@@ -634,30 +754,32 @@ export async function completeGoogleDriveOAuthCallback(params: {
        token_auth_tag = excluded.token_auth_tag,
        scopes = excluded.scopes,
        status = 'CONNECTED',
-       connected_at = datetime('now'),
+       connected_at = CURRENT_TIMESTAMP,
        last_sync_error = NULL,
-       updated_at = datetime('now')`
-  ).run(
-    stateRow.admin_id,
-    profile.emailAddress,
-    profile.displayName,
-    rootFolderId,
-    existingConn?.root_folder_name || null,
-    encryptedToken.ciphertext,
-    encryptedToken.iv,
-    encryptedToken.authTag,
-    tokenData.scope || GOOGLE_DRIVE_SCOPES.join(' ')
+       updated_at = CURRENT_TIMESTAMP`,
+    [
+      stateRow.admin_id,
+      profile.emailAddress,
+      profile.displayName,
+      rootFolderId,
+      existingConn?.root_folder_name || null,
+      encryptedToken.ciphertext,
+      encryptedToken.iv,
+      encryptedToken.authTag,
+      tokenData.scope || GOOGLE_DRIVE_SCOPES.join(' '),
+    ]
   );
 
   let actorLabel = params.actorLabelFallback || 'admin';
   if (stateRow.admin_id) {
-    const adminRow = db
-      .prepare('SELECT email FROM admins WHERE id = ?')
-      .get(stateRow.admin_id) as { email: string } | undefined;
+    const adminRow = await db.queryOne<{ email: string }>(
+      'SELECT email FROM admins WHERE id = ?',
+      [stateRow.admin_id]
+    );
     if (adminRow?.email) actorLabel = adminRow.email;
   }
 
-  recordAuditLog({
+  await recordAuditLogAsync({
     actorRole: 'ADMIN',
     actorId: stateRow.admin_id,
     actorLabel,
@@ -687,20 +809,16 @@ export async function getValidDriveAccessToken(): Promise<string> {
     );
   }
 
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT encrypted_refresh_token, token_iv, token_auth_tag, status
-       FROM google_drive_connections WHERE id = 1`
-    )
-    .get() as
-    | {
-        encrypted_refresh_token: string | null;
-        token_iv: string | null;
-        token_auth_tag: string | null;
-        status: string;
-      }
-    | undefined;
+  const db = await getAsyncDb();
+  const row = await db.queryOne<{
+    encrypted_refresh_token: string | null;
+    token_iv: string | null;
+    token_auth_tag: string | null;
+    status: string;
+  }>(
+    `SELECT encrypted_refresh_token, token_iv, token_auth_tag, status
+     FROM google_drive_connections WHERE id = 1`
+  );
 
   if (
     !row ||
@@ -732,11 +850,11 @@ export async function getValidDriveAccessToken(): Promise<string> {
     expiresAtMs: Date.now() + Math.max(60, refreshed.expiresIn - 60) * 1000,
   };
 
-  db.prepare(
+  await db.execute(
     `UPDATE google_drive_connections
-     SET status = 'CONNECTED', last_sync_error = NULL, updated_at = datetime('now')
+     SET status = 'CONNECTED', last_sync_error = NULL, updated_at = CURRENT_TIMESTAMP
      WHERE id = 1 AND status != 'CONNECTED'`
-  ).run();
+  );
 
   return refreshed.accessToken;
 }
@@ -746,19 +864,15 @@ export async function disconnectGoogleDrive(params: {
   actorLabel: string;
   ipAddress: string | null;
 }): Promise<void> {
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT encrypted_refresh_token, token_iv, token_auth_tag
-       FROM google_drive_connections WHERE id = 1`
-    )
-    .get() as
-    | {
-        encrypted_refresh_token: string | null;
-        token_iv: string | null;
-        token_auth_tag: string | null;
-      }
-    | undefined;
+  const db = await getAsyncDb();
+  const row = await db.queryOne<{
+    encrypted_refresh_token: string | null;
+    token_iv: string | null;
+    token_auth_tag: string | null;
+  }>(
+    `SELECT encrypted_refresh_token, token_iv, token_auth_tag
+     FROM google_drive_connections WHERE id = 1`
+  );
 
   if (row?.encrypted_refresh_token && row.token_iv && row.token_auth_tag) {
     try {
@@ -775,7 +889,7 @@ export async function disconnectGoogleDrive(params: {
 
   cachedAccessToken = null;
 
-  db.prepare(
+  await db.execute(
     `UPDATE google_drive_connections
      SET encrypted_refresh_token = NULL,
          token_iv = NULL,
@@ -784,11 +898,11 @@ export async function disconnectGoogleDrive(params: {
          google_display_name = NULL,
          status = 'DISCONNECTED',
          last_sync_error = NULL,
-         updated_at = datetime('now')
+         updated_at = CURRENT_TIMESTAMP
      WHERE id = 1`
-  ).run();
+  );
 
-  recordAuditLog({
+  await recordAuditLogAsync({
     actorRole: 'ADMIN',
     actorId: params.actorId,
     actorLabel: params.actorLabel,

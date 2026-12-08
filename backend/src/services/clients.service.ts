@@ -1,5 +1,11 @@
-import { getDb } from '../database/connection.ts';
-import { recordAuditLog, type AuditLogRecord } from './audit.service.ts';
+import { getAsyncDb, getDb } from '../database/connection.ts';
+import { isUniqueConstraintError, sqlLowerLike } from '../database/sqlHelpers.ts';
+import type { DbQueryable } from '../database/types.ts';
+import {
+  recordAuditLog,
+  recordAuditLogAsync,
+  type AuditLogRecord,
+} from './audit.service.ts';
 import { generateAccessCode, hashSecret } from './auth.service.ts';
 
 export class ClientServiceError extends Error {
@@ -89,13 +95,7 @@ export interface CompanyDetailsResult {
   activityHistory: AuditLogRecord[];
 }
 
-function cleanOptional(value: string | null | undefined): string | null {
-  if (value === undefined || value === null) return null;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function mapCompanyRow(row: {
+interface CompanyRow {
   id: number;
   company_name: string;
   legal_form: string;
@@ -118,41 +118,45 @@ function mapCompanyRow(row: {
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
-}): AdminCompanyRecord {
+}
+
+function cleanOptional(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function mapCompanyRow(row: CompanyRow): AdminCompanyRecord {
   return {
-    id: row.id,
+    id: Number(row.id),
     companyName: row.company_name,
     legalForm: row.legal_form,
     ifNumber: row.if_number,
-    iceNumber: row.ice_number,
-    rcNumber: row.rc_number,
-    cnssNumber: row.cnss_number,
-    address: row.address,
-    city: row.city,
-    phone: row.phone,
-    email: row.email,
-    mainActivity: row.main_activity,
-    taxRegime: row.tax_regime,
-    accountingNotes: row.accounting_notes,
+    iceNumber: row.ice_number ?? null,
+    rcNumber: row.rc_number ?? null,
+    cnssNumber: row.cnss_number ?? null,
+    address: row.address ?? null,
+    city: row.city ?? null,
+    phone: row.phone ?? null,
+    email: row.email ?? null,
+    mainActivity: row.main_activity ?? null,
+    taxRegime: row.tax_regime ?? null,
+    accountingNotes: row.accounting_notes ?? null,
     status: row.status,
-    isArchived: row.is_archived === 1,
-    archivedAt: row.archived_at,
+    isArchived: Number(row.is_archived) === 1,
+    archivedAt: row.archived_at ?? null,
     hasAccessCode: Boolean(row.access_code_hash),
-    accessCodeUpdatedAt: row.access_code_updated_at,
-    lastLoginAt: row.last_login_at,
+    accessCodeUpdatedAt: row.access_code_updated_at ?? null,
+    lastLoginAt: row.last_login_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
-export function listCompanies(
-  params: ListCompaniesParams
-): ListCompaniesResult {
-  const db = getDb();
-  const page = Math.max(1, Math.floor(params.page || 1));
-  const pageSize = Math.min(50, Math.max(1, Math.floor(params.pageSize || 10)));
-  const offset = (page - 1) * pageSize;
-
+function buildListCompaniesWhere(params: ListCompaniesParams): {
+  whereSql: string;
+  sqlParams: Array<string | number>;
+} {
   const whereClauses: string[] = [];
   const sqlParams: Array<string | number> = [];
 
@@ -176,13 +180,84 @@ export function listCompanies(
   if (search && search.length > 0) {
     const pattern = `%${search}%`;
     whereClauses.push(
-      `(company_name LIKE ? OR if_number LIKE ? OR COALESCE(ice_number, '') LIKE ? OR COALESCE(rc_number, '') LIKE ?)`
+      `(${sqlLowerLike('company_name')} OR ${sqlLowerLike('if_number')} OR ${sqlLowerLike("COALESCE(ice_number, '')")} OR ${sqlLowerLike("COALESCE(rc_number, '')")})`
     );
     sqlParams.push(pattern, pattern, pattern, pattern);
   }
 
   const whereSql =
     whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+
+  return { whereSql, sqlParams };
+}
+
+export async function listCompaniesAsync(
+  params: ListCompaniesParams
+): Promise<ListCompaniesResult> {
+  const db = await getAsyncDb();
+  const page = Math.max(1, Math.floor(params.page || 1));
+  const pageSize = Math.min(50, Math.max(1, Math.floor(params.pageSize || 10)));
+  const offset = (page - 1) * pageSize;
+
+  const { whereSql, sqlParams } = buildListCompaniesWhere(params);
+
+  const totalRow = await db.queryOne<{ total: number }>(
+    `SELECT COUNT(*) as total FROM companies ${whereSql}`,
+    sqlParams
+  );
+
+  const rows = await db.queryAll<CompanyRow>(
+    `SELECT id, company_name, legal_form, if_number, ice_number, rc_number, cnss_number,
+            address, city, phone, email, main_activity, tax_regime, accounting_notes,
+            status, is_archived, archived_at, access_code_hash, access_code_updated_at,
+            last_login_at, created_at, updated_at
+     FROM companies
+     ${whereSql}
+     ORDER BY created_at DESC, id DESC
+     LIMIT ? OFFSET ?`,
+    [...sqlParams, pageSize, offset]
+  );
+
+  const countsRow = await db.queryOne<{
+    all_active_scope: number | null;
+    active: number | null;
+    suspended: number | null;
+    archived: number | null;
+  }>(
+    `SELECT
+       COALESCE(SUM(CASE WHEN is_archived = 0 THEN 1 ELSE 0 END), 0) as all_active_scope,
+       COALESCE(SUM(CASE WHEN is_archived = 0 AND status = 'ACTIVE' THEN 1 ELSE 0 END), 0) as active,
+       COALESCE(SUM(CASE WHEN is_archived = 0 AND status = 'SUSPENDED' THEN 1 ELSE 0 END), 0) as suspended,
+       COALESCE(SUM(CASE WHEN is_archived = 1 THEN 1 ELSE 0 END), 0) as archived
+     FROM companies`
+  );
+
+  const total = Number(totalRow?.total ?? 0);
+
+  return {
+    items: rows.map(mapCompanyRow),
+    total,
+    page,
+    pageSize,
+    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    counts: {
+      all: Number(countsRow?.all_active_scope ?? 0),
+      active: Number(countsRow?.active ?? 0),
+      suspended: Number(countsRow?.suspended ?? 0),
+      archived: Number(countsRow?.archived ?? 0),
+    },
+  };
+}
+
+export function listCompanies(
+  params: ListCompaniesParams
+): ListCompaniesResult {
+  const db = getDb();
+  const page = Math.max(1, Math.floor(params.page || 1));
+  const pageSize = Math.min(50, Math.max(1, Math.floor(params.pageSize || 10)));
+  const offset = (page - 1) * pageSize;
+
+  const { whereSql, sqlParams } = buildListCompaniesWhere(params);
 
   const totalRow = db
     .prepare(`SELECT COUNT(*) as total FROM companies ${whereSql}`)
@@ -199,7 +274,7 @@ export function listCompanies(
        ORDER BY created_at DESC, id DESC
        LIMIT ? OFFSET ?`
     )
-    .all(...sqlParams, pageSize, offset) as Array<any>;
+    .all(...sqlParams, pageSize, offset) as CompanyRow[];
 
   const countsRow = db
     .prepare(
@@ -276,6 +351,159 @@ function assertUniqueIdentifiers(params: {
   }
 }
 
+async function assertUniqueIdentifiersAsync(
+  executor: DbQueryable,
+  params: {
+    ifNumber: string;
+    iceNumber: string | null;
+    excludeId?: number;
+  }
+): Promise<void> {
+  const existingIf = params.excludeId
+    ? await executor.queryOne<{ id: number }>(
+        'SELECT id FROM companies WHERE if_number = ? AND id != ?',
+        [params.ifNumber, params.excludeId]
+      )
+    : await executor.queryOne<{ id: number }>(
+        'SELECT id FROM companies WHERE if_number = ?',
+        [params.ifNumber]
+      );
+
+  if (existingIf) {
+    throw new ClientServiceError(
+      'Un dossier entreprise utilise déjà cet Identifiant Fiscal (IF).',
+      409
+    );
+  }
+
+  if (params.iceNumber) {
+    const existingIce = params.excludeId
+      ? await executor.queryOne<{ id: number }>(
+          'SELECT id FROM companies WHERE ice_number = ? AND id != ?',
+          [params.iceNumber, params.excludeId]
+        )
+      : await executor.queryOne<{ id: number }>(
+          'SELECT id FROM companies WHERE ice_number = ?',
+          [params.iceNumber]
+        );
+
+    if (existingIce) {
+      throw new ClientServiceError(
+        'Un dossier entreprise utilise déjà cet identifiant ICE.',
+        409
+      );
+    }
+  }
+}
+
+function mapUniqueConstraintToClientError(err: unknown): never {
+  const msg = err instanceof Error ? err.message : '';
+  if (msg.includes('ice')) {
+    throw new ClientServiceError(
+      'Un dossier entreprise utilise déjà cet identifiant ICE.',
+      409
+    );
+  }
+  throw new ClientServiceError(
+    'Un dossier entreprise utilise déjà cet Identifiant Fiscal (IF) ou ICE.',
+    409
+  );
+}
+
+export async function createCompanyAsync(params: {
+  input: UpsertCompanyInput;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<{ company: AdminCompanyRecord; generatedAccessCode: string }> {
+  const db = await getAsyncDb();
+  const ifNumber = params.input.ifNumber.trim();
+  const iceNumber = cleanOptional(params.input.iceNumber);
+
+  const plainAccessCode =
+    cleanOptional(params.input.customAccessCode) || generateAccessCode();
+  const accessCodeHash = await hashSecret(plainAccessCode);
+
+  const createdRow = await db.transaction(async (tx) => {
+    await assertUniqueIdentifiersAsync(tx, { ifNumber, iceNumber });
+
+    let createdId: number | null = null;
+    try {
+      const insertResult = await tx.execute(
+        `INSERT INTO companies (
+          company_name, legal_form, if_number, ice_number, rc_number, cnss_number,
+          address, city, phone, email, main_activity, tax_regime, accounting_notes,
+          status, is_archived, access_code_hash, access_code_updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, CURRENT_TIMESTAMP)
+        RETURNING id`,
+        [
+          params.input.companyName.trim(),
+          params.input.legalForm.trim(),
+          ifNumber,
+          iceNumber,
+          cleanOptional(params.input.rcNumber),
+          cleanOptional(params.input.cnssNumber),
+          cleanOptional(params.input.address),
+          cleanOptional(params.input.city),
+          cleanOptional(params.input.phone),
+          cleanOptional(params.input.email),
+          cleanOptional(params.input.mainActivity),
+          cleanOptional(params.input.taxRegime) ||
+            'Régime du Résultat Net Réel (RNR)',
+          cleanOptional(params.input.accountingNotes),
+          params.input.status || 'ACTIVE',
+          accessCodeHash,
+        ]
+      );
+      createdId = insertResult.lastInsertId ?? null;
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        mapUniqueConstraintToClientError(err);
+      }
+      throw err;
+    }
+
+    if (!createdId) {
+      throw new ClientServiceError(
+        "Erreur lors de la création du dossier entreprise.",
+        500
+      );
+    }
+
+    const row = await tx.queryOne<CompanyRow>(
+      'SELECT * FROM companies WHERE id = ?',
+      [createdId]
+    );
+    if (!row) {
+      throw new ClientServiceError('Entreprise créée introuvable.', 500);
+    }
+
+    await recordAuditLogAsync(
+      {
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+        action: 'CLIENT_CREATE',
+        targetType: 'company',
+        targetId: createdId,
+        details: {
+          companyName: row.company_name,
+          ifNumber: row.if_number,
+        },
+        ipAddress: params.ipAddress,
+      },
+      tx
+    );
+
+    return row;
+  });
+
+  return {
+    company: mapCompanyRow(createdRow),
+    generatedAccessCode: plainAccessCode,
+  };
+}
+
 export async function createCompany(params: {
   input: UpsertCompanyInput;
   actorId: number | null;
@@ -322,7 +550,7 @@ export async function createCompany(params: {
   const createdId = Number(insertResult.lastInsertRowid);
   const createdRow = db
     .prepare('SELECT * FROM companies WHERE id = ?')
-    .get(createdId) as any;
+    .get(createdId) as CompanyRow;
 
   recordAuditLog({
     actorRole: 'ADMIN',
@@ -344,13 +572,79 @@ export async function createCompany(params: {
   };
 }
 
+export async function getCompanyDetailsAsync(
+  companyId: number
+): Promise<CompanyDetailsResult | null> {
+  const db = await getAsyncDb();
+  const row = await db.queryOne<CompanyRow>(
+    'SELECT * FROM companies WHERE id = ?',
+    [companyId]
+  );
+
+  if (!row) {
+    return null;
+  }
+
+  const [
+    docsCount,
+    legalDocsCount,
+    deadlinesCount,
+    quotationsCount,
+    remindersCount,
+    activityHistory,
+  ] = await Promise.all([
+    db.queryOne<{ total: number }>(
+      'SELECT COUNT(*) as total FROM documents WHERE company_id = ?',
+      [companyId]
+    ),
+    db.queryOne<{ total: number }>(
+      `SELECT COUNT(*) as total FROM legal_documents
+       WHERE company_id = ? AND is_archived = 0 AND is_deleted_on_drive = 0`,
+      [companyId]
+    ),
+    db.queryOne<{ total: number }>(
+      'SELECT COUNT(*) as total FROM tax_deadlines WHERE company_id = ?',
+      [companyId]
+    ),
+    db.queryOne<{ total: number }>(
+      'SELECT COUNT(*) as total FROM quotations WHERE company_id = ?',
+      [companyId]
+    ),
+    db.queryOne<{ total: number }>(
+      'SELECT COUNT(*) as total FROM reminders WHERE company_id = ?',
+      [companyId]
+    ),
+    db.queryAll<AuditLogRecord>(
+      `SELECT id, actor_role, actor_id, actor_label, action, target_type, target_id, details_json, ip_address, created_at
+       FROM audit_logs
+       WHERE (target_type = 'company' AND target_id = ?)
+          OR (actor_role = 'CLIENT' AND actor_id = ?)
+       ORDER BY id DESC
+       LIMIT 30`,
+      [companyId, companyId]
+    ),
+  ]);
+
+  return {
+    company: mapCompanyRow(row),
+    stats: {
+      documentsCount: Number(docsCount?.total ?? 0),
+      legalDocumentsCount: Number(legalDocsCount?.total ?? 0),
+      deadlinesCount: Number(deadlinesCount?.total ?? 0),
+      quotationsCount: Number(quotationsCount?.total ?? 0),
+      remindersCount: Number(remindersCount?.total ?? 0),
+    },
+    activityHistory,
+  };
+}
+
 export function getCompanyDetails(
   companyId: number
 ): CompanyDetailsResult | null {
   const db = getDb();
   const row = db
     .prepare('SELECT * FROM companies WHERE id = ?')
-    .get(companyId) as any;
+    .get(companyId) as CompanyRow | undefined;
 
   if (!row) {
     return null;
@@ -399,6 +693,118 @@ export function getCompanyDetails(
   };
 }
 
+export async function updateCompanyAsync(params: {
+  companyId: number;
+  input: UpsertCompanyInput;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<AdminCompanyRecord> {
+  const db = await getAsyncDb();
+
+  const updatedRow = await db.transaction(async (tx) => {
+    const existing = await tx.queryOne<CompanyRow>(
+      'SELECT * FROM companies WHERE id = ?',
+      [params.companyId]
+    );
+
+    if (!existing) {
+      throw new ClientServiceError('Entreprise introuvable.', 404);
+    }
+
+    const ifNumber = params.input.ifNumber.trim();
+    const iceNumber = cleanOptional(params.input.iceNumber);
+
+    await assertUniqueIdentifiersAsync(tx, {
+      ifNumber,
+      iceNumber,
+      excludeId: params.companyId,
+    });
+
+    const nextStatus = params.input.status || existing.status;
+
+    try {
+      await tx.execute(
+        `UPDATE companies
+         SET company_name = ?,
+             legal_form = ?,
+             if_number = ?,
+             ice_number = ?,
+             rc_number = ?,
+             cnss_number = ?,
+             address = ?,
+             city = ?,
+             phone = ?,
+             email = ?,
+             main_activity = ?,
+             tax_regime = ?,
+             accounting_notes = ?,
+             status = ?,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [
+          params.input.companyName.trim(),
+          params.input.legalForm.trim(),
+          ifNumber,
+          iceNumber,
+          cleanOptional(params.input.rcNumber),
+          cleanOptional(params.input.cnssNumber),
+          cleanOptional(params.input.address),
+          cleanOptional(params.input.city),
+          cleanOptional(params.input.phone),
+          cleanOptional(params.input.email),
+          cleanOptional(params.input.mainActivity),
+          cleanOptional(params.input.taxRegime) || existing.tax_regime,
+          cleanOptional(params.input.accountingNotes),
+          nextStatus,
+          params.companyId,
+        ]
+      );
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        mapUniqueConstraintToClientError(err);
+      }
+      throw err;
+    }
+
+    if (nextStatus === 'SUSPENDED') {
+      await tx.execute('DELETE FROM sessions WHERE company_id = ?', [
+        params.companyId,
+      ]);
+    }
+
+    const row = await tx.queryOne<CompanyRow>(
+      'SELECT * FROM companies WHERE id = ?',
+      [params.companyId]
+    );
+    if (!row) {
+      throw new ClientServiceError('Entreprise introuvable.', 404);
+    }
+
+    await recordAuditLogAsync(
+      {
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+        action: 'CLIENT_UPDATE',
+        targetType: 'company',
+        targetId: params.companyId,
+        details: {
+          companyName: row.company_name,
+          ifNumber: row.if_number,
+          status: row.status,
+        },
+        ipAddress: params.ipAddress,
+      },
+      tx
+    );
+
+    return row;
+  });
+
+  return mapCompanyRow(updatedRow);
+}
+
 export function updateCompany(params: {
   companyId: number;
   input: UpsertCompanyInput;
@@ -409,7 +815,7 @@ export function updateCompany(params: {
   const db = getDb();
   const existing = db
     .prepare('SELECT * FROM companies WHERE id = ?')
-    .get(params.companyId) as any;
+    .get(params.companyId) as CompanyRow | undefined;
 
   if (!existing) {
     throw new ClientServiceError('Entreprise introuvable.', 404);
@@ -472,7 +878,7 @@ export function updateCompany(params: {
 
   const updatedRow = db
     .prepare('SELECT * FROM companies WHERE id = ?')
-    .get(params.companyId) as any;
+    .get(params.companyId) as CompanyRow;
 
   recordAuditLog({
     actorRole: 'ADMIN',
@@ -492,6 +898,80 @@ export function updateCompany(params: {
   return mapCompanyRow(updatedRow);
 }
 
+export async function setCompanyStatusAsync(params: {
+  companyId: number;
+  status: 'ACTIVE' | 'SUSPENDED';
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<AdminCompanyRecord> {
+  const db = await getAsyncDb();
+
+  const updatedRow = await db.transaction(async (tx) => {
+    const existing = await tx.queryOne<CompanyRow>(
+      'SELECT * FROM companies WHERE id = ?',
+      [params.companyId]
+    );
+
+    if (!existing) {
+      throw new ClientServiceError('Entreprise introuvable.', 404);
+    }
+
+    if (params.status === 'ACTIVE') {
+      await tx.execute(
+        `UPDATE companies
+         SET status = 'ACTIVE',
+             is_archived = 0,
+             archived_at = NULL,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [params.companyId]
+      );
+    } else {
+      await tx.execute(
+        `UPDATE companies
+         SET status = 'SUSPENDED',
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [params.companyId]
+      );
+      await tx.execute('DELETE FROM sessions WHERE company_id = ?', [
+        params.companyId,
+      ]);
+    }
+
+    const row = await tx.queryOne<CompanyRow>(
+      'SELECT * FROM companies WHERE id = ?',
+      [params.companyId]
+    );
+    if (!row) {
+      throw new ClientServiceError('Entreprise introuvable.', 404);
+    }
+
+    await recordAuditLogAsync(
+      {
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+        action:
+          params.status === 'ACTIVE' ? 'CLIENT_ACTIVATE' : 'CLIENT_SUSPEND',
+        targetType: 'company',
+        targetId: params.companyId,
+        details: {
+          companyName: row.company_name,
+          ifNumber: row.if_number,
+        },
+        ipAddress: params.ipAddress,
+      },
+      tx
+    );
+
+    return row;
+  });
+
+  return mapCompanyRow(updatedRow);
+}
+
 export function setCompanyStatus(params: {
   companyId: number;
   status: 'ACTIVE' | 'SUSPENDED';
@@ -502,7 +982,7 @@ export function setCompanyStatus(params: {
   const db = getDb();
   const existing = db
     .prepare('SELECT * FROM companies WHERE id = ?')
-    .get(params.companyId) as any;
+    .get(params.companyId) as CompanyRow | undefined;
 
   if (!existing) {
     throw new ClientServiceError('Entreprise introuvable.', 404);
@@ -533,7 +1013,7 @@ export function setCompanyStatus(params: {
 
   const updatedRow = db
     .prepare('SELECT * FROM companies WHERE id = ?')
-    .get(params.companyId) as any;
+    .get(params.companyId) as CompanyRow;
 
   recordAuditLog({
     actorRole: 'ADMIN',
@@ -551,6 +1031,87 @@ export function setCompanyStatus(params: {
   });
 
   return mapCompanyRow(updatedRow);
+}
+
+export async function resetCompanyAccessCodeAsync(params: {
+  companyId: number;
+  customAccessCode?: string | null;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<{
+  generatedAccessCode: string;
+  accessCodeUpdatedAt: string;
+}> {
+  const db = await getAsyncDb();
+  const existing = await db.queryOne<{
+    id: number;
+    company_name: string;
+    if_number: string;
+  }>('SELECT id, company_name, if_number FROM companies WHERE id = ?', [
+    params.companyId,
+  ]);
+
+  if (!existing) {
+    throw new ClientServiceError('Entreprise introuvable.', 404);
+  }
+
+  const plainAccessCode =
+    cleanOptional(params.customAccessCode) || generateAccessCode();
+  const accessCodeHash = await hashSecret(plainAccessCode);
+
+  const accessCodeUpdatedAt = await db.transaction(async (tx) => {
+    const check = await tx.queryOne<{ id: number }>(
+      'SELECT id FROM companies WHERE id = ?',
+      [params.companyId]
+    );
+    if (!check) {
+      throw new ClientServiceError('Entreprise introuvable.', 404);
+    }
+
+    await tx.execute(
+      `UPDATE companies
+       SET access_code_hash = ?,
+           access_code_updated_at = CURRENT_TIMESTAMP,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [accessCodeHash, params.companyId]
+    );
+
+    // Revoke active sessions so old access credentials cannot persist
+    await tx.execute('DELETE FROM sessions WHERE company_id = ?', [
+      params.companyId,
+    ]);
+
+    const updated = await tx.queryOne<{ access_code_updated_at: string }>(
+      'SELECT access_code_updated_at FROM companies WHERE id = ?',
+      [params.companyId]
+    );
+
+    await recordAuditLogAsync(
+      {
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+        action: 'CLIENT_ACCESS_CODE_RESET',
+        targetType: 'company',
+        targetId: params.companyId,
+        details: {
+          companyName: existing.company_name,
+          ifNumber: existing.if_number,
+        },
+        ipAddress: params.ipAddress,
+      },
+      tx
+    );
+
+    return updated?.access_code_updated_at ?? new Date().toISOString();
+  });
+
+  return {
+    generatedAccessCode: plainAccessCode,
+    accessCodeUpdatedAt,
+  };
 }
 
 export async function resetCompanyAccessCode(params: {
@@ -617,6 +1178,71 @@ export async function resetCompanyAccessCode(params: {
   };
 }
 
+export async function archiveCompanyAsync(params: {
+  companyId: number;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<AdminCompanyRecord> {
+  const db = await getAsyncDb();
+
+  const updatedRow = await db.transaction(async (tx) => {
+    const existing = await tx.queryOne<{
+      id: number;
+      company_name: string;
+      if_number: string;
+    }>('SELECT id, company_name, if_number FROM companies WHERE id = ?', [
+      params.companyId,
+    ]);
+
+    if (!existing) {
+      throw new ClientServiceError('Entreprise introuvable.', 404);
+    }
+
+    await tx.execute(
+      `UPDATE companies
+       SET is_archived = 1,
+           archived_at = CURRENT_TIMESTAMP,
+           status = 'SUSPENDED',
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [params.companyId]
+    );
+    await tx.execute('DELETE FROM sessions WHERE company_id = ?', [
+      params.companyId,
+    ]);
+
+    const row = await tx.queryOne<CompanyRow>(
+      'SELECT * FROM companies WHERE id = ?',
+      [params.companyId]
+    );
+    if (!row) {
+      throw new ClientServiceError('Entreprise introuvable.', 404);
+    }
+
+    await recordAuditLogAsync(
+      {
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+        action: 'CLIENT_ARCHIVE',
+        targetType: 'company',
+        targetId: params.companyId,
+        details: {
+          companyName: existing.company_name,
+          ifNumber: existing.if_number,
+        },
+        ipAddress: params.ipAddress,
+      },
+      tx
+    );
+
+    return row;
+  });
+
+  return mapCompanyRow(updatedRow);
+}
+
 export function archiveCompany(params: {
   companyId: number;
   actorId: number | null;
@@ -650,7 +1276,7 @@ export function archiveCompany(params: {
 
   const updatedRow = db
     .prepare('SELECT * FROM companies WHERE id = ?')
-    .get(params.companyId) as any;
+    .get(params.companyId) as CompanyRow;
 
   recordAuditLog({
     actorRole: 'ADMIN',
@@ -667,6 +1293,104 @@ export function archiveCompany(params: {
   });
 
   return mapCompanyRow(updatedRow);
+}
+
+export async function deleteCompanySafelyAsync(params: {
+  companyId: number;
+  confirmIfNumber: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<void> {
+  const db = await getAsyncDb();
+
+  await db.transaction(async (tx) => {
+    const existing = await tx.queryOne<{
+      id: number;
+      company_name: string;
+      if_number: string;
+    }>('SELECT id, company_name, if_number FROM companies WHERE id = ?', [
+      params.companyId,
+    ]);
+
+    if (!existing) {
+      throw new ClientServiceError('Entreprise introuvable.', 404);
+    }
+
+    if (params.confirmIfNumber.trim() !== existing.if_number) {
+      throw new ClientServiceError(
+        "Confirmation invalide : veuillez saisir exactement l'Identifiant Fiscal (IF) de l'entreprise.",
+        400
+      );
+    }
+
+    const [docs, quotes, deadlines] = await Promise.all([
+      tx.queryOne<{ total: number }>(
+        'SELECT COUNT(*) as total FROM documents WHERE company_id = ?',
+        [params.companyId]
+      ),
+      tx.queryOne<{ total: number }>(
+        'SELECT COUNT(*) as total FROM quotations WHERE company_id = ?',
+        [params.companyId]
+      ),
+      tx.queryOne<{ total: number }>(
+        'SELECT COUNT(*) as total FROM tax_deadlines WHERE company_id = ?',
+        [params.companyId]
+      ),
+    ]);
+
+    if (
+      Number(docs?.total ?? 0) > 0 ||
+      Number(quotes?.total ?? 0) > 0 ||
+      Number(deadlines?.total ?? 0) > 0
+    ) {
+      throw new ClientServiceError(
+        'Suppression définitive impossible : cette entreprise possède des documents, devis ou échéances liés. Utilisez l’archivage ou la suspension.',
+        409
+      );
+    }
+
+    await tx.execute('DELETE FROM sessions WHERE company_id = ?', [
+      params.companyId,
+    ]);
+    try {
+      await tx.execute('DELETE FROM companies WHERE id = ?', [params.companyId]);
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const msg = err instanceof Error ? err.message : '';
+      if (
+        code === '23503' ||
+        code === 'SQLITE_CONSTRAINT_FOREIGNKEY' ||
+        msg.includes('FOREIGN KEY constraint failed')
+      ) {
+        throw new ClientServiceError(
+          'Suppression définitive impossible : cette entreprise possède des factures, paiements ou dossiers liés. Utilisez l’archivage ou la suspension.',
+          409
+        );
+      }
+      throw err;
+    }
+
+    await recordAuditLogAsync(
+      {
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+        action: 'CLIENT_DELETE',
+        targetType: 'company',
+        targetId: params.companyId,
+        details: {
+          companyName: existing.company_name,
+          ifNumber: existing.if_number,
+        },
+        ipAddress: params.ipAddress,
+      },
+      tx
+    );
+  });
 }
 
 export function deleteCompanySafely(params: {

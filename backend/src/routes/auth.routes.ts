@@ -1,9 +1,11 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getAppConfig } from '../config/env.ts';
+import { DatabaseBusyError } from '../database/types.ts';
+import { asyncHandler } from '../middleware/asyncHandler.ts';
 import { requireAuth } from '../middleware/auth.ts';
 import { createLoginRateLimiter } from '../middleware/rateLimit.ts';
-import { recordAuditLog } from '../services/audit.service.ts';
+import { recordAuditLogAsync } from '../services/audit.service.ts';
 import {
   AuthError,
   bootstrapAdmin,
@@ -151,11 +153,14 @@ export function createAuthRouter(options?: {
     options?.loginWindowMs ?? 15 * 60 * 1000
   );
 
-  router.get('/status', (_req, res) => {
-    res.json(getAuthStatus());
-  });
+  router.get(
+    '/status',
+    asyncHandler(async (_req, res) => {
+      res.json(await getAuthStatus());
+    })
+  );
 
-  router.post('/bootstrap', loginLimiter, async (req, res) => {
+  router.post('/bootstrap', loginLimiter, asyncHandler(async (req, res, next) => {
     const parsed = bootstrapSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -184,13 +189,17 @@ export function createAuthRouter(options?: {
         res.status(err.statusCode).json({ error: err.message });
         return;
       }
+      if (err instanceof DatabaseBusyError) {
+        next(err);
+        return;
+      }
       res.status(500).json({
         error: 'Erreur interne lors de la configuration initiale.',
       });
     }
-  });
+  }));
 
-  router.post('/admin/login', loginLimiter, async (req, res) => {
+  router.post('/admin/login', loginLimiter, asyncHandler(async (req, res, next) => {
     const parsed = adminLoginSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -218,13 +227,17 @@ export function createAuthRouter(options?: {
         res.status(err.statusCode).json({ error: err.message });
         return;
       }
+      if (err instanceof DatabaseBusyError) {
+        next(err);
+        return;
+      }
       res.status(500).json({
         error: 'Erreur interne lors de la connexion administrateur.',
       });
     }
-  });
+  }));
 
-  router.post('/client/login', loginLimiter, async (req, res) => {
+  router.post('/client/login', loginLimiter, asyncHandler(async (req, res, next) => {
     const parsed = clientLoginSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -252,11 +265,15 @@ export function createAuthRouter(options?: {
         res.status(err.statusCode).json({ error: err.message });
         return;
       }
+      if (err instanceof DatabaseBusyError) {
+        next(err);
+        return;
+      }
       res.status(500).json({
         error: 'Erreur interne lors de la connexion entreprise.',
       });
     }
-  });
+  }));
 
   router.get('/me', requireAuth, (req, res) => {
     if (!req.auth) {
@@ -278,26 +295,29 @@ export function createAuthRouter(options?: {
     });
   });
 
-  router.post('/logout', (req, res) => {
-    if (req.sessionToken) {
-      revokeSessionToken(req.sessionToken);
-    }
-    if (req.auth) {
-      recordAuditLog({
-        actorRole: req.auth.role,
-        actorId:
-          req.auth.role === 'ADMIN' ? req.auth.admin.id : req.auth.companyId,
-        actorLabel:
-          req.auth.role === 'ADMIN'
-            ? req.auth.admin.email
-            : `${req.auth.client.companyName} (IF ${req.auth.client.ifNumber})`,
-        action: 'LOGOUT',
-        ipAddress: getClientIp(req),
-      });
-    }
-    clearSessionCookie(req, res);
-    res.json({ ok: true });
-  });
+  router.post(
+    '/logout',
+    asyncHandler(async (req, res) => {
+      if (req.sessionToken) {
+        await revokeSessionToken(req.sessionToken);
+      }
+      if (req.auth) {
+        await recordAuditLogAsync({
+          actorRole: req.auth.role,
+          actorId:
+            req.auth.role === 'ADMIN' ? req.auth.admin.id : req.auth.companyId,
+          actorLabel:
+            req.auth.role === 'ADMIN'
+              ? req.auth.admin.email
+              : `${req.auth.client.companyName} (IF ${req.auth.client.ifNumber})`,
+          action: 'LOGOUT',
+          ipAddress: getClientIp(req),
+        });
+      }
+      clearSessionCookie(req, res);
+      res.json({ ok: true });
+    })
+  );
 
   return router;
 }

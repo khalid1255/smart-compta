@@ -1,5 +1,12 @@
 import cookieParser from 'cookie-parser';
-import express, { type Express } from 'express';
+import express, {
+  type Express,
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
+import { DatabaseBusyError } from './database/types.ts';
+import { sanitizeDbErrorMessage } from './database/sqlHelpers.ts';
 import { csrfProtection } from './middleware/csrf.ts';
 import { attachAuthSession } from './middleware/auth.ts';
 import { createSecurityHeadersMiddleware } from './middleware/securityHeaders.ts';
@@ -59,6 +66,30 @@ export function createApiApp(options?: CreateAppOptions): Express {
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Point de terminaison API introuvable.' });
   });
+
+  // Global Express 4 JSON error handler for forwarded async errors
+  app.use(
+    '/api',
+    (err: unknown, _req: Request, res: Response, next: NextFunction) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      const rawMessage =
+        err instanceof Error ? err.message : 'Erreur interne du serveur.';
+      console.error(
+        'SMART COMPTA API error:',
+        sanitizeDbErrorMessage(rawMessage)
+      );
+      if (err instanceof DatabaseBusyError) {
+        res.status(503).json({
+          error: 'Service temporairement indisponible. Veuillez réessayer.',
+        });
+        return;
+      }
+      res.status(500).json({ error: 'Erreur interne du serveur.' });
+    }
+  );
 
   return app;
 }

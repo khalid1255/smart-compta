@@ -1,3 +1,5 @@
+import type { DatabaseEngine } from './types.ts';
+
 /**
  * Safely converts SQLite/generic `?` positional placeholders to PostgreSQL `$1, $2, ...`
  * while ignoring `?` characters inside single-quoted string literals, double-quoted identifiers,
@@ -135,4 +137,51 @@ export function parsePgInt8(value: string): number | string {
 
 export function isValidPgIdentifier(identifier: string): boolean {
   return /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(identifier);
+}
+
+/**
+ * Detects unique constraint / duplicate key violations across both PostgreSQL (23505)
+ * and SQLite (SQLITE_CONSTRAINT_UNIQUE / SQLITE_CONSTRAINT_PRIMARYKEY / message).
+ */
+export function isUniqueConstraintError(err: unknown): boolean {
+  let current: unknown = err;
+  for (let depth = 0; depth < 4 && current && typeof current === 'object'; depth++) {
+    const obj = current as { code?: unknown; message?: unknown; cause?: unknown };
+    const code = typeof obj.code === 'string' ? obj.code : '';
+    const message = typeof obj.message === 'string' ? obj.message : '';
+    if (
+      code === '23505' ||
+      code === 'SQLITE_CONSTRAINT_UNIQUE' ||
+      code === 'SQLITE_CONSTRAINT_PRIMARYKEY' ||
+      message.includes('UNIQUE constraint failed') ||
+      message.includes('duplicate key value violates unique constraint')
+    ) {
+      return true;
+    }
+    current = obj.cause;
+  }
+  return false;
+}
+
+/**
+ * Returns a cross-engine SQL expression extracting the date part of a timestamp/date column.
+ */
+export function sqlDateOnlyExpr(engine: DatabaseEngine, column: string): string {
+  return engine === 'postgres' ? `CAST(${column} AS DATE)` : `date(${column})`;
+}
+
+/**
+ * Returns a cross-engine SQL expression extracting the integer year from a timestamp column.
+ */
+export function sqlYearExpr(engine: DatabaseEngine, column: string): string {
+  return engine === 'postgres'
+    ? `EXTRACT(YEAR FROM ${column})::INTEGER`
+    : `CAST(strftime('%Y', ${column}) AS INTEGER)`;
+}
+
+/**
+ * Returns a case-insensitive LIKE predicate compatible with both SQLite and PostgreSQL 16.
+ */
+export function sqlLowerLike(column: string): string {
+  return `LOWER(${column}) LIKE LOWER(?)`;
 }

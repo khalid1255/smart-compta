@@ -14,10 +14,13 @@ import {
   sanitizeDbErrorMessage,
 } from './sqlHelpers.ts';
 import {
+  DatabaseBusyError,
+  DatabaseShutdownTimeoutError,
   getActiveTransactionQueryable,
   runWithTransactionContext,
   type DatabaseAdapterDiagnostics,
   type DbAdapter,
+  type DbCloseOptions,
   type DbQueryable,
   type ExecuteResult,
   type QueryResult,
@@ -102,21 +105,33 @@ export function resolvePgSslOption(
 class PgClientQueryable implements DbQueryable {
   readonly engine = 'postgres' as const;
   private readonly executor: Pick<PoolClient, 'query'>;
+  readonly owner: PostgresDbAdapter;
+  private readonly isTxScoped: boolean;
 
-  constructor(executor: Pick<PoolClient, 'query'>) {
+  constructor(
+    executor: Pick<PoolClient, 'query'>,
+    owner: PostgresDbAdapter,
+    isTxScoped: boolean
+  ) {
     this.executor = executor;
+    this.owner = owner;
+    this.isTxScoped = isTxScoped;
   }
 
   async query<T = Record<string, unknown>>(
     sql: string,
     params: unknown[] = []
   ): Promise<QueryResult<T>> {
-    const pgSql = convertQuestionPlaceholdersToPg(sql);
-    const res = await this.executor.query<QueryResultRow>(pgSql, params);
-    return {
-      rows: res.rows as T[],
-      rowCount: res.rowCount ?? res.rows.length,
-    };
+    return this.owner.runTrackedOperation(this.isTxScoped, async () => {
+      const pgSql = convertQuestionPlaceholdersToPg(sql);
+      const res = this.isTxScoped
+        ? await this.executor.query<QueryResultRow>(pgSql, params)
+        : await this.owner.executeWithPoolOrSchemaClient(pgSql, params);
+      return {
+        rows: res.rows as T[],
+        rowCount: res.rowCount ?? res.rows.length,
+      };
+    });
   }
 
   async queryOne<T = Record<string, unknown>>(
@@ -136,23 +151,33 @@ class PgClientQueryable implements DbQueryable {
   }
 
   async execute(sql: string, params: unknown[] = []): Promise<ExecuteResult> {
-    const pgSql = convertQuestionPlaceholdersToPg(sql);
-    const res = await this.executor.query<QueryResultRow>(pgSql, params);
-    const firstRow = res.rows[0] as Record<string, unknown> | undefined;
-    const rawId = firstRow?.id;
-    return {
-      rowCount: res.rowCount ?? 0,
-      lastInsertId:
-        typeof rawId === 'number'
-          ? rawId
-          : typeof rawId === 'string' && /^\d+$/.test(rawId)
-            ? Number(rawId)
-            : null,
-    };
+    return this.owner.runTrackedOperation(this.isTxScoped, async () => {
+      const pgSql = convertQuestionPlaceholdersToPg(sql);
+      const res = this.isTxScoped
+        ? await this.executor.query<QueryResultRow>(pgSql, params)
+        : await this.owner.executeWithPoolOrSchemaClient(pgSql, params);
+      const firstRow = res.rows[0] as Record<string, unknown> | undefined;
+      const rawId = firstRow?.id;
+      return {
+        rowCount: res.rowCount ?? 0,
+        lastInsertId:
+          typeof rawId === 'number'
+            ? rawId
+            : typeof rawId === 'string' && /^\d+$/.test(rawId)
+              ? Number(rawId)
+              : null,
+      };
+    });
   }
 
   async execScript(sql: string): Promise<void> {
-    await this.executor.query(sql);
+    await this.owner.runTrackedOperation(this.isTxScoped, async () => {
+      if (this.isTxScoped) {
+        await this.executor.query(sql);
+      } else {
+        await this.owner.executeWithPoolOrSchemaClient(sql);
+      }
+    });
   }
 }
 
@@ -173,7 +198,14 @@ export class PostgresDbAdapter implements DbAdapter {
   private readonly sslEnabled: boolean;
   private readonly schemaName?: string;
   private savepointCounter = 0;
+  private activeOperations = 0;
+  private activeTransactions = 0;
+  private closing = false;
   private closed = false;
+  private endPromise: Promise<void> | null = null;
+  private deferredClosePromise: Promise<void> | null = null;
+  private idleWaiters: Array<() => void> = [];
+  private readonly schemaInitByClient = new WeakMap<PoolClient, Promise<void>>();
 
   constructor(options: PostgresAdapterOptions) {
     if (!options.connectionString || !options.connectionString.trim()) {
@@ -205,18 +237,6 @@ export class PostgresDbAdapter implements DbAdapter {
       ssl: sslOption,
     });
 
-    if (this.schemaName) {
-      const targetSchema = this.schemaName;
-      this.pool.on('connect', (client) => {
-        void client.query(`SET search_path TO "${targetSchema}"`).catch((err) => {
-          console.error(
-            'SMART COMPTA PG schema init error:',
-            sanitizeDbErrorMessage(err?.message || '')
-          );
-        });
-      });
-    }
-
     this.pool.on('error', (err) => {
       console.error(
         'SMART COMPTA PG pool error:',
@@ -225,12 +245,153 @@ export class PostgresDbAdapter implements DbAdapter {
     });
   }
 
+  private ensureClientSchema(client: PoolClient): Promise<void> {
+    if (!this.schemaName) {
+      return Promise.resolve();
+    }
+    const targetSchema = this.schemaName;
+    if (!isValidPgIdentifier(targetSchema)) {
+      return Promise.reject(new Error('Nom de schéma PostgreSQL invalide.'));
+    }
+
+    const existing = this.schemaInitByClient.get(client);
+    if (existing) {
+      return existing;
+    }
+
+    const initPromise = client
+      .query(`SET search_path TO "${targetSchema}"`)
+      .then(() => undefined)
+      .catch((err) => {
+        this.schemaInitByClient.delete(client);
+        throw err;
+      });
+
+    this.schemaInitByClient.set(client, initPromise);
+    return initPromise;
+  }
+
+  async executeWithPoolOrSchemaClient(
+    sql: string,
+    params?: unknown[]
+  ) {
+    if (!this.schemaName) {
+      return params !== undefined
+        ? this.pool.query<QueryResultRow>(sql, params)
+        : this.pool.query<QueryResultRow>(sql);
+    }
+
+    const client = await this.pool.connect();
+    try {
+      await this.ensureClientSchema(client);
+      return params !== undefined
+        ? await client.query<QueryResultRow>(sql, params)
+        : await client.query<QueryResultRow>(sql);
+    } finally {
+      client.release();
+    }
+  }
+
+  hasActiveWork(): boolean {
+    return this.activeOperations > 0 || this.activeTransactions > 0;
+  }
+
+  isClosing(): boolean {
+    return this.closing;
+  }
+
+  isClosed(): boolean {
+    return this.closed;
+  }
+
+  getActiveCounts(): { activeOperations: number; activeTransactions: number } {
+    return {
+      activeOperations: this.activeOperations,
+      activeTransactions: this.activeTransactions,
+    };
+  }
+
+  private isActiveTxInCurrentContext(): boolean {
+    const active = getActiveTransactionQueryable();
+    return active instanceof PgClientQueryable && active.owner === this;
+  }
+
+  private assertCanAccept(forActiveTx: boolean): void {
+    if (this.closed) {
+      throw new Error('Adaptateur PostgreSQL fermé.');
+    }
+    if (this.closing && !forActiveTx) {
+      throw new DatabaseBusyError(
+        'Base de données PostgreSQL en cours de fermeture.'
+      );
+    }
+  }
+
+  private notifyIdleIfDone(): void {
+    if (!this.hasActiveWork() && this.idleWaiters.length > 0) {
+      const waiters = this.idleWaiters;
+      this.idleWaiters = [];
+      for (const resolve of waiters) {
+        resolve();
+      }
+    }
+  }
+
+  private waitForIdle(timeoutMs?: number): Promise<boolean> {
+    if (!this.hasActiveWork()) {
+      return Promise.resolve(true);
+    }
+
+    if (timeoutMs !== undefined && timeoutMs <= 0) {
+      return Promise.resolve(false);
+    }
+
+    return new Promise<boolean>((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+
+      const onIdle = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        resolve(true);
+      };
+
+      this.idleWaiters.push(onIdle);
+
+      if (timeoutMs !== undefined) {
+        timer = setTimeout(() => {
+          const idx = this.idleWaiters.indexOf(onIdle);
+          if (idx >= 0) {
+            this.idleWaiters.splice(idx, 1);
+          }
+          resolve(!this.hasActiveWork());
+        }, timeoutMs);
+      }
+    });
+  }
+
+  async runTrackedOperation<T>(
+    isTxScoped: boolean,
+    fn: () => Promise<T>
+  ): Promise<T> {
+    const allowedDuringClosing = isTxScoped || this.isActiveTxInCurrentContext();
+    this.assertCanAccept(allowedDuringClosing);
+    this.activeOperations += 1;
+    try {
+      return await fn();
+    } finally {
+      this.activeOperations -= 1;
+      this.notifyIdleIfDone();
+    }
+  }
+
   private resolveQueryable(): DbQueryable {
     const activeTx = getActiveTransactionQueryable();
-    if (activeTx && activeTx.engine === 'postgres') {
+    if (activeTx instanceof PgClientQueryable && activeTx.owner === this) {
       return activeTx;
     }
-    return new PgClientQueryable(this.pool);
+    return new PgClientQueryable(this.pool, this, false);
   }
 
   query<T = Record<string, unknown>>(
@@ -264,7 +425,8 @@ export class PostgresDbAdapter implements DbAdapter {
 
   async transaction<T>(fn: (tx: DbQueryable) => Promise<T>): Promise<T> {
     const existingTx = getActiveTransactionQueryable();
-    if (existingTx && existingTx.engine === 'postgres') {
+    if (existingTx instanceof PgClientQueryable && existingTx.owner === this) {
+      this.assertCanAccept(true);
       this.savepointCounter += 1;
       const spName = `sp_sc_${this.savepointCounter}`;
       await existingTx.execScript(`SAVEPOINT ${spName}`);
@@ -278,27 +440,32 @@ export class PostgresDbAdapter implements DbAdapter {
       }
     }
 
-    const client = await this.pool.connect();
+    this.assertCanAccept(false);
+    this.activeTransactions += 1;
     try {
-      if (this.schemaName) {
-        await client.query(`SET search_path TO "${this.schemaName}"`);
-      }
-      await client.query('BEGIN');
-      const txQueryable = new PgClientQueryable(client);
-      const result = await runWithTransactionContext(txQueryable, () =>
-        fn(txQueryable)
-      );
-      await client.query('COMMIT');
-      return result;
-    } catch (err) {
+      const client = await this.pool.connect();
       try {
-        await client.query('ROLLBACK');
-      } catch {
-        // Ignore rollback failure on broken socket
+        await this.ensureClientSchema(client);
+        await client.query('BEGIN');
+        const txQueryable = new PgClientQueryable(client, this, true);
+        const result = await runWithTransactionContext(txQueryable, () =>
+          fn(txQueryable)
+        );
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          // Ignore rollback failure on broken socket
+        }
+        throw err;
+      } finally {
+        client.release();
       }
-      throw err;
     } finally {
-      client.release();
+      this.activeTransactions -= 1;
+      this.notifyIdleIfDone();
     }
   }
 
@@ -311,10 +478,87 @@ export class PostgresDbAdapter implements DbAdapter {
     }
   }
 
-  async close(): Promise<void> {
-    if (this.closed) return;
-    this.closed = true;
-    await this.pool.end();
+  async verifyConnection(): Promise<void> {
+    try {
+      const row = await this.queryOne<{ ok: number }>('SELECT 1 AS ok');
+      if (row?.ok !== 1) {
+        throw new Error(
+          'La requête de vérification SELECT 1 AS ok a retourné un résultat invalide.'
+        );
+      }
+    } catch (err) {
+      const safeMsg = sanitizeDbErrorMessage(
+        err instanceof Error ? err.message : String(err)
+      );
+      throw new Error(`Connexion PostgreSQL impossible : ${safeMsg}`);
+    }
+  }
+
+  private finalizePoolEndOnce(): Promise<void> {
+    if (this.endPromise) {
+      return this.endPromise;
+    }
+    this.endPromise = this.pool.end().then(() => {
+      this.closed = true;
+    });
+    return this.endPromise;
+  }
+
+  async close(options?: DbCloseOptions): Promise<void> {
+    this.closing = true;
+
+    if (this.closed) {
+      return this.endPromise ?? Promise.resolve();
+    }
+
+    if (this.hasActiveWork()) {
+      const becameIdle = await this.waitForIdle(options?.timeoutMs);
+      if (!becameIdle || this.hasActiveWork()) {
+        if (!this.deferredClosePromise) {
+          this.deferredClosePromise = this.waitForIdle(undefined).then(() =>
+            this.finalizePoolEndOnce()
+          );
+        }
+        throw new DatabaseShutdownTimeoutError({
+          activeOperations: this.activeOperations,
+          activeTransactions: this.activeTransactions,
+          waitUntilClosed: this.deferredClosePromise,
+          message:
+            'Délai d’attente dépassé lors de la fermeture PostgreSQL : opérations actives en cours.',
+        });
+      }
+    }
+
+    const endP = this.finalizePoolEndOnce();
+    if (options?.timeoutMs !== undefined && options.timeoutMs > 0) {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const timedOut = await Promise.race([
+        endP.then(
+          () => false,
+          () => false
+        ),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(true), options.timeoutMs);
+        }),
+      ]);
+      if (timer) {
+        clearTimeout(timer);
+      }
+      if (timedOut && !this.closed) {
+        if (!this.deferredClosePromise) {
+          this.deferredClosePromise = endP;
+        }
+        throw new DatabaseShutdownTimeoutError({
+          activeOperations: this.activeOperations,
+          activeTransactions: this.activeTransactions,
+          waitUntilClosed: this.deferredClosePromise,
+          message:
+            'Délai d’attente dépassé lors de la fermeture physique du pool PostgreSQL.',
+        });
+      }
+    }
+
+    await endP;
   }
 
   getDiagnostics(): DatabaseAdapterDiagnostics {

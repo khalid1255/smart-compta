@@ -2,11 +2,22 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getAppConfig } from '../config/env.ts';
-import { getDb } from '../database/connection.ts';
-import { recordAuditLog } from './audit.service.ts';
+import { getAsyncDb, getDb } from '../database/connection.ts';
+import {
+  isUniqueConstraintError,
+  sqlDateOnlyExpr,
+  sqlLowerLike,
+} from '../database/sqlHelpers.ts';
+import {
+  getActiveTransactionQueryable,
+  type DbQueryable,
+} from '../database/types.ts';
+import { recordAuditLog, recordAuditLogAsync } from './audit.service.ts';
 import {
   buildFolderPathLabel,
+  buildFolderPathLabelAsync,
   resolveOrCreateAutoFolderForDocument,
+  resolveOrCreateAutoFolderForDocumentAsync,
 } from './documentFolders.service.ts';
 
 export class DocumentServiceError extends Error {
@@ -275,6 +286,26 @@ export function syncDocumentTags(documentId: number, tags: string[]): void {
   }
 }
 
+export async function syncDocumentTagsAsync(
+  documentId: number,
+  tags: string[],
+  queryable?: DbQueryable
+): Promise<void> {
+  const executor =
+    queryable ?? getActiveTransactionQueryable() ?? (await getAsyncDb());
+  await executor.execute('DELETE FROM document_tags WHERE document_id = ?', [
+    documentId,
+  ]);
+  for (const t of tags) {
+    await executor.execute(
+      `INSERT INTO document_tags (document_id, tag)
+       VALUES (?, ?)
+       ON CONFLICT DO NOTHING`,
+      [documentId, t]
+    );
+  }
+}
+
 export function logDocumentActivity(params: {
   documentId: number;
   companyId: number;
@@ -305,6 +336,41 @@ export function logDocumentActivity(params: {
   );
 }
 
+export async function logDocumentActivityAsync(
+  params: {
+    documentId: number;
+    companyId: number;
+    action: string;
+    summary: string;
+    details?: Record<string, unknown> | null;
+    isInternalOnly?: boolean;
+    actorRole: 'ADMIN' | 'CLIENT' | 'SYSTEM';
+    actorId: number | null;
+    actorLabel: string;
+  },
+  queryable?: DbQueryable
+): Promise<void> {
+  const executor =
+    queryable ?? getActiveTransactionQueryable() ?? (await getAsyncDb());
+  await executor.execute(
+    `INSERT INTO document_activity_logs (
+      document_id, company_id, action, summary, details_json, is_internal_only,
+      actor_role, actor_id, actor_label
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      params.documentId,
+      params.companyId,
+      params.action,
+      params.summary,
+      params.details ? JSON.stringify(params.details) : null,
+      params.isInternalOnly ? 1 : 0,
+      params.actorRole,
+      params.actorId,
+      params.actorLabel,
+    ]
+  );
+}
+
 function getTagsMapForDocIds(docIds: number[]): Map<number, string[]> {
   const map = new Map<number, string[]>();
   if (docIds.length === 0) return map;
@@ -321,6 +387,30 @@ function getTagsMapForDocIds(docIds: number[]): Map<number, string[]> {
     const arr = map.get(r.document_id) || [];
     arr.push(r.tag);
     map.set(r.document_id, arr);
+  }
+  return map;
+}
+
+async function getTagsMapForDocIdsAsync(
+  docIds: number[],
+  queryable?: DbQueryable
+): Promise<Map<number, string[]>> {
+  const map = new Map<number, string[]>();
+  if (docIds.length === 0) return map;
+  const executor =
+    queryable ?? getActiveTransactionQueryable() ?? (await getAsyncDb());
+  const placeholders = docIds.map(() => '?').join(', ');
+  const rows = await executor.queryAll<{ document_id: number; tag: string }>(
+    `SELECT document_id, tag FROM document_tags
+     WHERE document_id IN (${placeholders})
+     ORDER BY id ASC`,
+    docIds
+  );
+  for (const r of rows) {
+    const docId = Number(r.document_id);
+    const arr = map.get(docId) || [];
+    arr.push(r.tag);
+    map.set(docId, arr);
   }
   return map;
 }
@@ -393,6 +483,93 @@ export function fetchDocumentDtoById(
   if (!row) return null;
   const tagsMap = getTagsMapForDocIds([documentId]);
   return mapDocumentRow(row, tagsMap.get(documentId) || [], includeInternalNotes);
+}
+
+async function mapDocumentRowAsync(
+  row: any,
+  tags: string[],
+  includeInternalNotes: boolean,
+  queryable?: DbQueryable
+): Promise<DocumentDto> {
+  const companyId = Number(row.company_id);
+  const folderId =
+    row.folder_id !== null && row.folder_id !== undefined
+      ? Number(row.folder_id)
+      : null;
+  const folderPath = await buildFolderPathLabelAsync(
+    folderId,
+    companyId,
+    queryable
+  );
+  const dto: DocumentDto = {
+    id: Number(row.id),
+    companyId,
+    companyName: row.company_name,
+    companyIf: row.if_number,
+    title: row.title,
+    category: row.category,
+    description: row.description,
+    originalFilename: row.original_filename,
+    mimeType: row.mime_type,
+    fileSize: Number(row.file_size),
+    uploadedByAdminId:
+      row.uploaded_by_admin_id !== null &&
+      row.uploaded_by_admin_id !== undefined
+        ? Number(row.uploaded_by_admin_id)
+        : null,
+    folderId,
+    folderPath,
+    year: row.year !== null && row.year !== undefined ? Number(row.year) : null,
+    month:
+      row.month !== null && row.month !== undefined ? Number(row.month) : null,
+    accountingPeriod: row.accounting_period ?? null,
+    taxDeadlineId:
+      row.tax_deadline_id !== null && row.tax_deadline_id !== undefined
+        ? Number(row.tax_deadline_id)
+        : null,
+    taxDeadlineTitle: row.tax_deadline_title ?? null,
+    invoiceId:
+      row.invoice_id !== null && row.invoice_id !== undefined
+        ? Number(row.invoice_id)
+        : null,
+    invoiceReference: row.invoice_reference ?? null,
+    sourceOrigin: row.source_origin === 'CLIENT' ? 'CLIENT' : 'ADMIN',
+    documentStatus: (row.document_status || 'Validé') as DocumentLifecycleStatus,
+    clientComment: row.client_comment ?? null,
+    tags,
+    isArchived: Number(row.is_archived) === 1,
+    archivedAt: row.archived_at ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+
+  if (includeInternalNotes) {
+    dto.internalNotes = row.internal_notes ?? null;
+  }
+
+  return dto;
+}
+
+export async function fetchDocumentDtoByIdAsync(
+  documentId: number,
+  includeInternalNotes: boolean,
+  queryable?: DbQueryable
+): Promise<DocumentDto | null> {
+  const executor =
+    queryable ?? getActiveTransactionQueryable() ?? (await getAsyncDb());
+  const row = await executor.queryOne<any>(
+    `${BASE_DOCUMENT_SELECT} WHERE d.id = ?`,
+    [documentId]
+  );
+  if (!row) return null;
+  const docId = Number(row.id);
+  const tagsMap = await getTagsMapForDocIdsAsync([docId], executor);
+  return mapDocumentRowAsync(
+    row,
+    tagsMap.get(docId) || [],
+    includeInternalNotes,
+    executor
+  );
 }
 
 // ================= PHASE 3 COMPAT CATEGORIES =================
@@ -469,6 +646,96 @@ export function createDocumentCategory(params: {
   });
 
   return { id, name: cleanName, isDefault: false };
+}
+
+export async function listDocumentCategoriesAsync(
+  queryable?: DbQueryable
+): Promise<Array<{ id: number; name: string; isDefault: boolean }>> {
+  const executor =
+    queryable ?? getActiveTransactionQueryable() ?? (await getAsyncDb());
+  const rows = await executor.queryAll<{
+    id: number;
+    name: string;
+    is_default: number;
+  }>(
+    `SELECT id, name, is_default FROM document_categories ORDER BY is_default DESC, name ASC`
+  );
+
+  return rows.map((r) => ({
+    id: Number(r.id),
+    name: r.name,
+    isDefault: Number(r.is_default) === 1,
+  }));
+}
+
+export async function createDocumentCategoryAsync(params: {
+  name: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<{ id: number; name: string; isDefault: boolean }> {
+  const cleanName = params.name.trim();
+  if (cleanName.length < 2) {
+    throw new DocumentServiceError(
+      'Le nom de la catégorie doit contenir au moins 2 caractères.',
+      400
+    );
+  }
+
+  const db = await getAsyncDb();
+  return db.transaction(async (tx) => {
+    const existing = await tx.queryOne<{
+      id: number;
+      name: string;
+      is_default: number;
+    }>(
+      'SELECT id, name, is_default FROM document_categories WHERE LOWER(name) = LOWER(?)',
+      [cleanName]
+    );
+
+    if (existing) {
+      throw new DocumentServiceError('Cette catégorie existe déjà.', 409);
+    }
+
+    let id = 0;
+    try {
+      const res = await tx.execute(
+        `INSERT INTO document_categories (name, is_default)
+         VALUES (?, 0)
+         RETURNING id`,
+        [cleanName]
+      );
+      id = Number(res.lastInsertId);
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        throw new DocumentServiceError('Cette catégorie existe déjà.', 409);
+      }
+      throw err;
+    }
+
+    await tx.execute(
+      `INSERT INTO ged_categories (parent_id, name, sort_order, is_default, is_active)
+       VALUES (NULL, ?, 60, 0, 1)
+       ON CONFLICT DO NOTHING`,
+      [cleanName]
+    );
+
+    await recordAuditLogAsync(
+      {
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+        action: 'DOCUMENT_CATEGORY_CREATE',
+        targetType: 'document_category',
+        targetId: id,
+        details: { name: cleanName },
+        ipAddress: params.ipAddress,
+      },
+      tx
+    );
+
+    return { id, name: cleanName, isDefault: false };
+  });
 }
 
 // ================= LISTING & ADVANCED SEARCH =================
@@ -650,6 +917,207 @@ export function getClientDocumentById(
   return doc;
 }
 
+async function queryDocumentsAsync(
+  params: ListDocumentsParams,
+  includeInternalNotes: boolean,
+  queryable?: DbQueryable
+): Promise<ListDocumentsResult> {
+  const executor =
+    queryable ?? getActiveTransactionQueryable() ?? (await getAsyncDb());
+  const page = Math.max(1, Math.floor(params.page || 1));
+  const pageSize = Math.min(50, Math.max(1, Math.floor(params.pageSize || 15)));
+  const offset = (page - 1) * pageSize;
+
+  const where: string[] = [];
+  const sqlParams: Array<string | number> = [];
+
+  if (params.companyId && params.companyId > 0) {
+    where.push('d.company_id = ?');
+    sqlParams.push(params.companyId);
+  }
+
+  if (params.category && params.category !== 'ALL') {
+    where.push('d.category = ?');
+    sqlParams.push(params.category);
+  }
+
+  if (params.folderId && params.folderId > 0) {
+    where.push('d.folder_id = ?');
+    sqlParams.push(params.folderId);
+  }
+
+  if (params.year && params.year >= 1990 && params.year <= 2100) {
+    where.push('d.year = ?');
+    sqlParams.push(params.year);
+  }
+
+  if (params.month && params.month >= 1 && params.month <= 12) {
+    where.push('d.month = ?');
+    sqlParams.push(params.month);
+  }
+
+  if (params.accountingPeriod && params.accountingPeriod.trim()) {
+    where.push(sqlLowerLike("COALESCE(d.accounting_period, '')"));
+    sqlParams.push(`%${params.accountingPeriod.trim()}%`);
+  }
+
+  if (params.status && params.status !== 'ALL') {
+    where.push('d.document_status = ?');
+    sqlParams.push(params.status);
+  }
+
+  if (params.sourceOrigin && params.sourceOrigin !== 'ALL') {
+    where.push('d.source_origin = ?');
+    sqlParams.push(params.sourceOrigin);
+  }
+
+  if (params.archived === 'ARCHIVED') {
+    where.push('d.is_archived = 1');
+  } else if (params.archived === 'ACTIVE') {
+    where.push('d.is_archived = 0');
+  }
+
+  if (params.tag && params.tag.trim()) {
+    where.push(
+      `EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id AND LOWER(dt.tag) LIKE LOWER(?))`
+    );
+    sqlParams.push(`%${params.tag.trim()}%`);
+  }
+
+  const dateColExpr = sqlDateOnlyExpr(executor.engine, 'd.created_at');
+  const dateParamExpr =
+    executor.engine === 'postgres' ? 'CAST(? AS DATE)' : 'date(?)';
+
+  if (params.dateFrom) {
+    where.push(`${dateColExpr} >= ${dateParamExpr}`);
+    sqlParams.push(params.dateFrom);
+  }
+
+  if (params.dateTo) {
+    where.push(`${dateColExpr} <= ${dateParamExpr}`);
+    sqlParams.push(params.dateTo);
+  }
+
+  const search = params.search?.trim();
+  if (search) {
+    const pattern = `%${search}%`;
+    where.push(
+      `(${sqlLowerLike('d.title')}
+        OR ${sqlLowerLike("COALESCE(d.description, '')")}
+        OR ${sqlLowerLike("COALESCE(d.accounting_period, '')")}
+        OR ${sqlLowerLike('d.original_filename')}
+        OR ${sqlLowerLike('c.company_name')}
+        OR ${sqlLowerLike('c.if_number')}
+        OR EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id AND LOWER(dt.tag) LIKE LOWER(?)))`
+    );
+    sqlParams.push(
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern
+    );
+  }
+
+  const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+
+  const totalRow = await executor.queryOne<{ total: number }>(
+    `SELECT COUNT(*) as total
+     FROM documents d
+     INNER JOIN companies c ON c.id = d.company_id
+     ${whereSql}`,
+    sqlParams
+  );
+
+  const rows = await executor.queryAll<any>(
+    `${BASE_DOCUMENT_SELECT}
+     ${whereSql}
+     ORDER BY d.created_at DESC, d.id DESC
+     LIMIT ? OFFSET ?`,
+    [...sqlParams, pageSize, offset]
+  );
+
+  const total = Number(totalRow?.total ?? 0);
+  const tagsMap = await getTagsMapForDocIdsAsync(
+    rows.map((r) => Number(r.id)),
+    executor
+  );
+
+  const items: DocumentDto[] = [];
+  for (const r of rows) {
+    items.push(
+      await mapDocumentRowAsync(
+        r,
+        tagsMap.get(Number(r.id)) || [],
+        includeInternalNotes,
+        executor
+      )
+    );
+  }
+
+  return {
+    items,
+    total,
+    page,
+    pageSize,
+    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+  };
+}
+
+export async function listAdminDocumentsAsync(
+  params: ListDocumentsParams,
+  queryable?: DbQueryable
+): Promise<ListDocumentsResult> {
+  return queryDocumentsAsync(params, true, queryable);
+}
+
+export async function listClientDocumentsAsync(
+  companyId: number,
+  params: Omit<ListDocumentsParams, 'companyId'>,
+  queryable?: DbQueryable
+): Promise<ListDocumentsResult> {
+  return queryDocumentsAsync(
+    {
+      ...params,
+      companyId,
+      archived: params.archived || 'ACTIVE',
+    },
+    false,
+    queryable
+  );
+}
+
+export async function getAdminDocumentByIdAsync(
+  documentId: number,
+  queryable?: DbQueryable
+): Promise<DocumentDto> {
+  const doc = await fetchDocumentDtoByIdAsync(documentId, true, queryable);
+  if (!doc) {
+    throw new DocumentServiceError('Document introuvable.', 404);
+  }
+  return doc;
+}
+
+export async function getClientDocumentByIdAsync(
+  companyId: number,
+  documentId: number,
+  queryable?: DbQueryable
+): Promise<DocumentDto> {
+  const doc = await fetchDocumentDtoByIdAsync(documentId, false, queryable);
+  if (!doc) {
+    throw new DocumentServiceError('Document introuvable.', 404);
+  }
+  if (doc.companyId !== companyId) {
+    throw new DocumentServiceError(
+      'Accès refusé : ce document appartient à une autre entreprise.',
+      403
+    );
+  }
+  return doc;
+}
+
 // ================= VALIDATION HELPERS FOR LINKS =================
 
 function assertValidLinks(params: {
@@ -703,6 +1171,74 @@ function assertValidLinks(params: {
       throw new DocumentServiceError('Facture associée introuvable.', 404);
     }
     if (inv.company_id !== params.companyId) {
+      throw new DocumentServiceError(
+        'Cette facture n’appartient pas à l’entreprise sélectionnée.',
+        400
+      );
+    }
+  }
+}
+
+async function assertValidLinksAsync(
+  params: {
+    companyId: number;
+    folderId?: number | null;
+    taxDeadlineId?: number | null;
+    invoiceId?: number | null;
+  },
+  queryable?: DbQueryable
+): Promise<void> {
+  const executor =
+    queryable ?? getActiveTransactionQueryable() ?? (await getAsyncDb());
+  if (params.folderId) {
+    const folder = await executor.queryOne<{ id: number; company_id: number }>(
+      'SELECT id, company_id FROM document_folders WHERE id = ?',
+      [params.folderId]
+    );
+    if (!folder || Number(folder.company_id) !== params.companyId) {
+      throw new DocumentServiceError(
+        'Le dossier sélectionné n’appartient pas à cette entreprise.',
+        400
+      );
+    }
+  }
+  if (params.taxDeadlineId) {
+    const dl = await executor.queryOne<{
+      id: number;
+      company_id: number | null;
+      is_global: number;
+    }>(`SELECT id, company_id, is_global FROM tax_deadlines WHERE id = ?`, [
+      params.taxDeadlineId,
+    ]);
+    if (!dl) {
+      throw new DocumentServiceError('Échéance fiscale associée introuvable.', 404);
+    }
+    const dlCompanyId =
+      dl.company_id !== null && dl.company_id !== undefined
+        ? Number(dl.company_id)
+        : null;
+    if (Number(dl.is_global) !== 1 && dlCompanyId !== params.companyId) {
+      const linked = await executor.queryOne<any>(
+        'SELECT 1 as ok FROM tax_deadline_companies WHERE deadline_id = ? AND company_id = ?',
+        [params.taxDeadlineId, params.companyId]
+      );
+      if (!linked) {
+        throw new DocumentServiceError(
+          'Cette échéance fiscale ne concerne pas l’entreprise sélectionnée.',
+          400
+        );
+      }
+    }
+  }
+  if (params.invoiceId) {
+    const inv = await executor.queryOne<{ id: number; company_id: number }>(
+      'SELECT id, company_id FROM invoices WHERE id = ?',
+      [params.invoiceId]
+    );
+    if (!inv) {
+      throw new DocumentServiceError('Facture associée introuvable.', 404);
+    }
+    if (Number(inv.company_id) !== params.companyId) {
       throw new DocumentServiceError(
         'Cette facture n’appartient pas à l’entreprise sélectionnée.',
         400
@@ -867,6 +1403,187 @@ export function uploadDocument(params: {
     });
 
     return fetchDocumentDtoById(docId, true)!;
+  } catch (err) {
+    if (fs.existsSync(targetPath)) {
+      fs.unlinkSync(targetPath);
+    }
+    throw err;
+  }
+}
+
+export async function uploadDocumentAsync(params: {
+  companyId: number;
+  title: string;
+  category: string;
+  description?: string | null;
+  folderId?: number | null;
+  year?: number | null;
+  month?: number | null;
+  accountingPeriod?: string | null;
+  taxDeadlineId?: number | null;
+  invoiceId?: number | null;
+  tags?: string[] | string | null;
+  clientComment?: string | null;
+  internalNotes?: string | null;
+  file: { originalname: string; mimetype: string; buffer: Buffer };
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<DocumentDto> {
+  const db = await getAsyncDb();
+
+  const company = await db.queryOne<{
+    id: number;
+    company_name: string;
+    if_number: string;
+    is_archived: number;
+  }>(
+    'SELECT id, company_name, if_number, is_archived FROM companies WHERE id = ?',
+    [params.companyId]
+  );
+
+  if (!company) {
+    throw new DocumentServiceError('Entreprise cible introuvable.', 404);
+  }
+
+  await assertValidLinksAsync(
+    {
+      companyId: params.companyId,
+      folderId: params.folderId ?? null,
+      taxDeadlineId: params.taxDeadlineId ?? null,
+      invoiceId: params.invoiceId ?? null,
+    },
+    db
+  );
+
+  const inspected = validateAndInspectUpload(params.file);
+  const storedFilename = `${crypto.randomUUID()}${inspected.canonicalExt}`;
+  const targetPath = resolveSafeDocumentPath(storedFilename);
+
+  fs.writeFileSync(targetPath, params.file.buffer, { mode: 0o640 });
+
+  const cleanCategory = params.category.trim();
+  const cleanTitle = params.title.trim();
+  const cleanDesc =
+    params.description && params.description.trim().length > 0
+      ? params.description.trim()
+      : null;
+
+  const now = new Date();
+  const targetYear =
+    params.year && params.year >= 2000 && params.year <= 2100
+      ? Math.floor(params.year)
+      : now.getUTCFullYear();
+  const targetMonth =
+    params.month && params.month >= 1 && params.month <= 12
+      ? Math.floor(params.month)
+      : now.getUTCMonth() + 1;
+  const cleanTags = normalizeTags(params.tags);
+
+  try {
+    const docId = await db.transaction(async (tx) => {
+      await tx.execute(
+        `INSERT INTO document_categories (name, is_default)
+         VALUES (?, 0)
+         ON CONFLICT (name) DO NOTHING`,
+        [cleanCategory]
+      );
+
+      await tx.execute(
+        `INSERT INTO ged_categories (parent_id, name, sort_order, is_default, is_active)
+         VALUES (NULL, ?, 60, 0, 1)
+         ON CONFLICT DO NOTHING`,
+        [cleanCategory]
+      );
+
+      const resolvedFolderId =
+        params.folderId ??
+        (await resolveOrCreateAutoFolderForDocumentAsync(
+          {
+            companyId: params.companyId,
+            year: targetYear,
+            month: targetMonth,
+            category: cleanCategory,
+            actorId: params.actorId,
+          },
+          tx
+        ));
+
+      const res = await tx.execute(
+        `INSERT INTO documents (
+          company_id, title, category, description, original_filename,
+          stored_filename, mime_type, file_size, uploaded_by_admin_id,
+          folder_id, year, month, accounting_period, tax_deadline_id, invoice_id,
+          source_origin, document_status, client_comment, internal_notes, is_archived
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ADMIN', 'Validé', ?, ?, 0)
+        RETURNING id`,
+        [
+          params.companyId,
+          cleanTitle,
+          cleanCategory,
+          cleanDesc,
+          inspected.safeOriginalName,
+          storedFilename,
+          inspected.canonicalMime,
+          params.file.buffer.length,
+          params.actorId,
+          resolvedFolderId,
+          targetYear,
+          targetMonth,
+          params.accountingPeriod?.trim() || null,
+          params.taxDeadlineId ?? null,
+          params.invoiceId ?? null,
+          params.clientComment?.trim() || null,
+          params.internalNotes?.trim() || null,
+        ]
+      );
+
+      const id = Number(res.lastInsertId);
+      await syncDocumentTagsAsync(id, cleanTags, tx);
+
+      await logDocumentActivityAsync(
+        {
+          documentId: id,
+          companyId: params.companyId,
+          action: 'UPLOAD',
+          summary: `Ajout du document « ${cleanTitle} » (${cleanCategory})`,
+          details: {
+            year: targetYear,
+            month: targetMonth,
+            folderId: resolvedFolderId,
+            tags: cleanTags,
+          },
+          actorRole: 'ADMIN',
+          actorId: params.actorId,
+          actorLabel: params.actorLabel,
+        },
+        tx
+      );
+
+      await recordAuditLogAsync(
+        {
+          actorRole: 'ADMIN',
+          actorId: params.actorId,
+          actorLabel: params.actorLabel,
+          action: 'DOCUMENT_UPLOAD',
+          targetType: 'company',
+          targetId: params.companyId,
+          details: {
+            documentId: id,
+            title: cleanTitle,
+            category: cleanCategory,
+            mimeType: inspected.canonicalMime,
+            fileSize: params.file.buffer.length,
+          },
+          ipAddress: params.ipAddress,
+        },
+        tx
+      );
+
+      return id;
+    });
+
+    return (await fetchDocumentDtoByIdAsync(docId, true, db))!;
   } catch (err) {
     if (fs.existsSync(targetPath)) {
       fs.unlinkSync(targetPath);
@@ -1051,6 +1768,221 @@ export function updateDocumentMetadata(params: {
   return fetchDocumentDtoById(params.documentId, true)!;
 }
 
+export async function updateDocumentMetadataAsync(params: {
+  documentId: number;
+  title: string;
+  category: string;
+  description?: string | null;
+  companyId: number;
+  folderId?: number | null;
+  year?: number | null;
+  month?: number | null;
+  accountingPeriod?: string | null;
+  taxDeadlineId?: number | null;
+  invoiceId?: number | null;
+  tags?: string[] | string | null;
+  clientComment?: string | null;
+  internalNotes?: string | null;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<DocumentDto> {
+  const db = await getAsyncDb();
+
+  return db.transaction(async (tx) => {
+    const existing = await tx.queryOne<any>(
+      'SELECT * FROM documents WHERE id = ?',
+      [params.documentId]
+    );
+
+    if (!existing) {
+      throw new DocumentServiceError('Document introuvable.', 404);
+    }
+
+    const targetCompany = await tx.queryOne<{ id: number }>(
+      'SELECT id FROM companies WHERE id = ?',
+      [params.companyId]
+    );
+
+    if (!targetCompany) {
+      throw new DocumentServiceError('Entreprise cible introuvable.', 404);
+    }
+
+    await assertValidLinksAsync(
+      {
+        companyId: params.companyId,
+        folderId: params.folderId !== undefined ? params.folderId : null,
+        taxDeadlineId:
+          params.taxDeadlineId !== undefined ? params.taxDeadlineId : null,
+        invoiceId: params.invoiceId !== undefined ? params.invoiceId : null,
+      },
+      tx
+    );
+
+    const cleanCategory = params.category.trim();
+    const cleanTitle = params.title.trim();
+    const cleanDesc =
+      params.description && params.description.trim().length > 0
+        ? params.description.trim()
+        : null;
+
+    const nextYear =
+      params.year !== undefined
+        ? params.year
+        : existing.year !== null && existing.year !== undefined
+        ? Number(existing.year)
+        : null;
+    const nextMonth =
+      params.month !== undefined
+        ? params.month
+        : existing.month !== null && existing.month !== undefined
+        ? Number(existing.month)
+        : null;
+
+    const existingCompanyId = Number(existing.company_id);
+    let nextFolderId =
+      existing.folder_id !== null && existing.folder_id !== undefined
+        ? Number(existing.folder_id)
+        : null;
+    if (params.folderId !== undefined) {
+      nextFolderId = params.folderId;
+    } else if (params.companyId !== existingCompanyId) {
+      nextFolderId = await resolveOrCreateAutoFolderForDocumentAsync(
+        {
+          companyId: params.companyId,
+          year: nextYear || new Date().getUTCFullYear(),
+          month: nextMonth,
+          category: cleanCategory,
+          actorId: params.actorId,
+        },
+        tx
+      );
+    }
+
+    const nextAccountingPeriod =
+      params.accountingPeriod !== undefined
+        ? params.accountingPeriod?.trim() || null
+        : existing.accounting_period;
+    const nextDeadlineId =
+      params.taxDeadlineId !== undefined
+        ? params.taxDeadlineId
+        : existing.tax_deadline_id !== null &&
+          existing.tax_deadline_id !== undefined
+        ? Number(existing.tax_deadline_id)
+        : null;
+    const nextInvoiceId =
+      params.invoiceId !== undefined
+        ? params.invoiceId
+        : existing.invoice_id !== null && existing.invoice_id !== undefined
+        ? Number(existing.invoice_id)
+        : null;
+    const nextClientComment =
+      params.clientComment !== undefined
+        ? params.clientComment?.trim() || null
+        : existing.client_comment;
+    const nextInternalNotes =
+      params.internalNotes !== undefined
+        ? params.internalNotes?.trim() || null
+        : existing.internal_notes;
+
+    await tx.execute(
+      `INSERT INTO document_categories (name, is_default)
+       VALUES (?, 0)
+       ON CONFLICT (name) DO NOTHING`,
+      [cleanCategory]
+    );
+    await tx.execute(
+      `INSERT INTO ged_categories (parent_id, name, sort_order, is_default, is_active)
+       VALUES (NULL, ?, 60, 0, 1)
+       ON CONFLICT DO NOTHING`,
+      [cleanCategory]
+    );
+
+    await tx.execute(
+      `UPDATE documents
+       SET company_id = ?,
+           title = ?,
+           category = ?,
+           description = ?,
+           folder_id = ?,
+           year = ?,
+           month = ?,
+           accounting_period = ?,
+           tax_deadline_id = ?,
+           invoice_id = ?,
+           client_comment = ?,
+           internal_notes = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [
+        params.companyId,
+        cleanTitle,
+        cleanCategory,
+        cleanDesc,
+        nextFolderId,
+        nextYear,
+        nextMonth,
+        nextAccountingPeriod,
+        nextDeadlineId,
+        nextInvoiceId,
+        nextClientComment,
+        nextInternalNotes,
+        params.documentId,
+      ]
+    );
+
+    if (params.tags !== undefined) {
+      await syncDocumentTagsAsync(
+        params.documentId,
+        normalizeTags(params.tags),
+        tx
+      );
+    }
+
+    await logDocumentActivityAsync(
+      {
+        documentId: params.documentId,
+        companyId: params.companyId,
+        action: 'METADATA_UPDATE',
+        summary: `Mise à jour des métadonnées (« ${cleanTitle} » · ${cleanCategory})`,
+        details: {
+          title: cleanTitle,
+          category: cleanCategory,
+          year: nextYear,
+          month: nextMonth,
+          accountingPeriod: nextAccountingPeriod,
+          taxDeadlineId: nextDeadlineId,
+          invoiceId: nextInvoiceId,
+        },
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+      },
+      tx
+    );
+
+    await recordAuditLogAsync(
+      {
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+        action: 'DOCUMENT_UPDATE',
+        targetType: 'company',
+        targetId: params.companyId,
+        details: {
+          documentId: params.documentId,
+          title: cleanTitle,
+          category: cleanCategory,
+        },
+        ipAddress: params.ipAddress,
+      },
+      tx
+    );
+
+    return (await fetchDocumentDtoByIdAsync(params.documentId, true, tx))!;
+  });
+}
+
 export function renameDocument(params: {
   documentId: number;
   title: string;
@@ -1104,6 +2036,73 @@ export function renameDocument(params: {
   });
 
   return fetchDocumentDtoById(params.documentId, true)!;
+}
+
+export async function renameDocumentAsync(params: {
+  documentId: number;
+  title: string;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<DocumentDto> {
+  const cleanTitle = params.title.trim();
+  if (cleanTitle.length < 2 || cleanTitle.length > 180) {
+    throw new DocumentServiceError(
+      'Le titre du document doit contenir entre 2 et 180 caractères.',
+      400
+    );
+  }
+
+  const db = await getAsyncDb();
+  return db.transaction(async (tx) => {
+    const existing = await tx.queryOne<{
+      id: number;
+      company_id: number;
+      title: string;
+    }>('SELECT id, company_id, title FROM documents WHERE id = ?', [
+      params.documentId,
+    ]);
+    if (!existing) {
+      throw new DocumentServiceError('Document introuvable.', 404);
+    }
+
+    const companyId = Number(existing.company_id);
+
+    await tx.execute(
+      `UPDATE documents SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [cleanTitle, params.documentId]
+    );
+
+    await logDocumentActivityAsync(
+      {
+        documentId: params.documentId,
+        companyId,
+        action: 'RENAME',
+        summary: `Document renommé de « ${existing.title} » vers « ${cleanTitle} »`,
+        details: { previousTitle: existing.title, newTitle: cleanTitle },
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+      },
+      tx
+    );
+
+    await recordAuditLogAsync(
+      {
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+        action: 'DOCUMENT_RENAME',
+        targetType: 'document',
+        targetId: params.documentId,
+        details: { previousTitle: existing.title, newTitle: cleanTitle },
+        ipAddress: params.ipAddress,
+      },
+      tx
+    );
+
+    return (await fetchDocumentDtoByIdAsync(params.documentId, true, tx))!;
+  });
 }
 
 export function moveDocument(params: {
@@ -1207,6 +2206,141 @@ export function moveDocument(params: {
   return fetchDocumentDtoById(params.documentId, true)!;
 }
 
+export async function moveDocumentAsync(params: {
+  documentId: number;
+  folderId?: number | null;
+  category?: string;
+  year?: number | null;
+  month?: number | null;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<DocumentDto> {
+  const db = await getAsyncDb();
+  return db.transaction(async (tx) => {
+    const existing = await tx.queryOne<any>(
+      'SELECT * FROM documents WHERE id = ?',
+      [params.documentId]
+    );
+    if (!existing) {
+      throw new DocumentServiceError('Document introuvable.', 404);
+    }
+
+    const existingCompanyId = Number(existing.company_id);
+    const existingFolderId =
+      existing.folder_id !== null && existing.folder_id !== undefined
+        ? Number(existing.folder_id)
+        : null;
+
+    let targetFolderId =
+      params.folderId !== undefined ? params.folderId : existingFolderId;
+    let targetYear =
+      params.year !== undefined
+        ? params.year
+        : existing.year !== null && existing.year !== undefined
+        ? Number(existing.year)
+        : null;
+    let targetMonth =
+      params.month !== undefined
+        ? params.month
+        : existing.month !== null && existing.month !== undefined
+        ? Number(existing.month)
+        : null;
+    let targetCategory = params.category?.trim() || existing.category;
+
+    if (targetFolderId) {
+      const folder = await tx.queryOne<any>(
+        'SELECT * FROM document_folders WHERE id = ?',
+        [targetFolderId]
+      );
+      if (!folder || Number(folder.company_id) !== existingCompanyId) {
+        throw new DocumentServiceError(
+          'Le dossier de destination n’appartient pas à cette entreprise.',
+          400
+        );
+      }
+      if (folder.year && params.year === undefined) {
+        targetYear = Number(folder.year);
+      }
+      if (folder.month && params.month === undefined) {
+        targetMonth = Number(folder.month);
+      }
+      if (folder.category_name && !params.category) {
+        targetCategory = folder.category_name;
+      }
+    } else if (params.folderId === null) {
+      targetFolderId = null;
+    }
+
+    await tx.execute(
+      `INSERT INTO document_categories (name, is_default)
+       VALUES (?, 0)
+       ON CONFLICT (name) DO NOTHING`,
+      [targetCategory]
+    );
+    await tx.execute(
+      `INSERT INTO ged_categories (parent_id, name, sort_order, is_default, is_active)
+       VALUES (NULL, ?, 60, 0, 1)
+       ON CONFLICT DO NOTHING`,
+      [targetCategory]
+    );
+
+    await tx.execute(
+      `UPDATE documents
+       SET folder_id = ?, category = ?, year = ?, month = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [
+        targetFolderId,
+        targetCategory,
+        targetYear,
+        targetMonth,
+        params.documentId,
+      ]
+    );
+
+    await logDocumentActivityAsync(
+      {
+        documentId: params.documentId,
+        companyId: existingCompanyId,
+        action: 'MOVE',
+        summary: `Classement / déplacement vers ${targetCategory}${targetYear ? ` (${targetYear})` : ''}`,
+        details: {
+          previousFolderId: existingFolderId,
+          newFolderId: targetFolderId,
+          category: targetCategory,
+          year: targetYear,
+          month: targetMonth,
+        },
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+      },
+      tx
+    );
+
+    await recordAuditLogAsync(
+      {
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+        action: 'DOCUMENT_MOVE',
+        targetType: 'document',
+        targetId: params.documentId,
+        details: {
+          folderId: targetFolderId,
+          category: targetCategory,
+          year: targetYear,
+          month: targetMonth,
+        },
+        ipAddress: params.ipAddress,
+      },
+      tx
+    );
+
+    return (await fetchDocumentDtoByIdAsync(params.documentId, true, tx))!;
+  });
+}
+
 export function setDocumentArchived(params: {
   documentId: number;
   archived: boolean;
@@ -1265,6 +2399,79 @@ export function setDocumentArchived(params: {
   });
 
   return fetchDocumentDtoById(params.documentId, true)!;
+}
+
+export async function setDocumentArchivedAsync(params: {
+  documentId: number;
+  archived: boolean;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<DocumentDto> {
+  const db = await getAsyncDb();
+  const archivedFlag = params.archived ? 1 : 0;
+  return db.transaction(async (tx) => {
+    const existing = await tx.queryOne<{
+      id: number;
+      company_id: number;
+      title: string;
+      is_archived: number;
+    }>('SELECT id, company_id, title, is_archived FROM documents WHERE id = ?', [
+      params.documentId,
+    ]);
+    if (!existing) {
+      throw new DocumentServiceError('Document introuvable.', 404);
+    }
+
+    const companyId = Number(existing.company_id);
+
+    await tx.execute(
+      `UPDATE documents
+       SET is_archived = ?,
+           archived_at = CASE WHEN CAST(? AS INTEGER) = 1 THEN CURRENT_TIMESTAMP ELSE NULL END,
+           archived_by_admin_id = CASE WHEN CAST(? AS INTEGER) = 1 THEN CAST(? AS INTEGER) ELSE NULL END,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [
+        archivedFlag,
+        archivedFlag,
+        archivedFlag,
+        params.actorId,
+        params.documentId,
+      ]
+    );
+
+    await logDocumentActivityAsync(
+      {
+        documentId: params.documentId,
+        companyId,
+        action: params.archived ? 'ARCHIVE' : 'RESTORE',
+        summary: params.archived
+          ? `Document « ${existing.title} » archivé`
+          : `Document « ${existing.title} » restauré`,
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+      },
+      tx
+    );
+
+    await recordAuditLogAsync(
+      {
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+        action: params.archived ? 'DOCUMENT_ARCHIVE' : 'DOCUMENT_RESTORE',
+        targetType: 'document',
+        targetId: params.documentId,
+        details: { title: existing.title },
+        ipAddress: params.ipAddress,
+      },
+      tx
+    );
+
+    return (await fetchDocumentDtoByIdAsync(params.documentId, true, tx))!;
+  });
 }
 
 export function listDocumentActivityHistory(
@@ -1330,6 +2537,71 @@ export function listDocumentActivityHistory(
   });
 }
 
+export async function listDocumentActivityHistoryAsync(
+  documentId: number,
+  options?: { isClient?: boolean; companyId?: number },
+  queryable?: DbQueryable
+): Promise<DocumentActivityLogDto[]> {
+  const executor =
+    queryable ?? getActiveTransactionQueryable() ?? (await getAsyncDb());
+  const doc = await executor.queryOne<{ id: number; company_id: number }>(
+    'SELECT id, company_id FROM documents WHERE id = ?',
+    [documentId]
+  );
+
+  if (!doc) {
+    throw new DocumentServiceError('Document introuvable.', 404);
+  }
+  if (options?.isClient && Number(doc.company_id) !== options.companyId) {
+    throw new DocumentServiceError(
+      'Accès refusé : ce document appartient à une autre entreprise.',
+      403
+    );
+  }
+
+  const filterInternal = options?.isClient ? 'AND is_internal_only = 0' : '';
+  const rows = await executor.queryAll<{
+    id: number;
+    document_id: number;
+    company_id: number;
+    action: string;
+    summary: string;
+    details_json: string | null;
+    actor_role: string;
+    actor_label: string;
+    created_at: string;
+  }>(
+    `SELECT id, document_id, company_id, action, summary, details_json,
+            actor_role, actor_label, created_at
+     FROM document_activity_logs
+     WHERE document_id = ? ${filterInternal}
+     ORDER BY id DESC`,
+    [documentId]
+  );
+
+  return rows.map((r) => {
+    let details: Record<string, unknown> | null = null;
+    if (r.details_json) {
+      try {
+        details = JSON.parse(r.details_json) as Record<string, unknown>;
+      } catch {
+        details = null;
+      }
+    }
+    return {
+      id: Number(r.id),
+      documentId: Number(r.document_id),
+      companyId: Number(r.company_id),
+      action: r.action,
+      summary: r.summary,
+      details,
+      actorRole: r.actor_role,
+      actorLabel: r.actor_label,
+      createdAt: r.created_at,
+    };
+  });
+}
+
 export function deleteDocument(params: {
   documentId: number;
   actorId: number | null;
@@ -1374,6 +2646,56 @@ export function deleteDocument(params: {
     details: { documentId: existing.id, title: existing.title },
     ipAddress: params.ipAddress,
   });
+}
+
+export async function deleteDocumentAsync(params: {
+  documentId: number;
+  actorId: number | null;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<void> {
+  const db = await getAsyncDb();
+  const deletedInfo = await db.transaction(async (tx) => {
+    const existing = await tx.queryOne<{
+      id: number;
+      company_id: number;
+      title: string;
+      stored_filename: string;
+    }>(
+      'SELECT id, company_id, title, stored_filename FROM documents WHERE id = ?',
+      [params.documentId]
+    );
+
+    if (!existing) {
+      throw new DocumentServiceError('Document introuvable.', 404);
+    }
+
+    const safePath = resolveSafeDocumentPath(existing.stored_filename);
+    const existingId = Number(existing.id);
+    const companyId = Number(existing.company_id);
+
+    await tx.execute('DELETE FROM documents WHERE id = ?', [params.documentId]);
+
+    await recordAuditLogAsync(
+      {
+        actorRole: 'ADMIN',
+        actorId: params.actorId,
+        actorLabel: params.actorLabel,
+        action: 'DOCUMENT_DELETE',
+        targetType: 'company',
+        targetId: companyId,
+        details: { documentId: existingId, title: existing.title },
+        ipAddress: params.ipAddress,
+      },
+      tx
+    );
+
+    return { safePath };
+  });
+
+  if (fs.existsSync(deletedInfo.safePath)) {
+    fs.unlinkSync(deletedInfo.safePath);
+  }
 }
 
 export function deleteClientDraftOrRejectedDocument(params: {
@@ -1443,6 +2765,76 @@ export function deleteClientDraftOrRejectedDocument(params: {
   });
 }
 
+export async function deleteClientDraftOrRejectedDocumentAsync(params: {
+  companyId: number;
+  documentId: number;
+  actorLabel: string;
+  ipAddress: string | null;
+}): Promise<void> {
+  const db = await getAsyncDb();
+  const deletedInfo = await db.transaction(async (tx) => {
+    const existing = await tx.queryOne<{
+      id: number;
+      company_id: number;
+      title: string;
+      stored_filename: string;
+      source_origin: string;
+      document_status: string;
+    }>(
+      `SELECT id, company_id, title, stored_filename, source_origin, document_status
+       FROM documents WHERE id = ?`,
+      [params.documentId]
+    );
+
+    if (!existing) {
+      throw new DocumentServiceError('Document introuvable.', 404);
+    }
+    if (Number(existing.company_id) !== params.companyId) {
+      throw new DocumentServiceError(
+        'Accès refusé : ce document appartient à une autre entreprise.',
+        403
+      );
+    }
+    if (existing.source_origin !== 'CLIENT') {
+      throw new DocumentServiceError(
+        'Action interdite : vous ne pouvez pas supprimer un document déposé par le cabinet.',
+        403
+      );
+    }
+    if (existing.document_status === 'Validé') {
+      throw new DocumentServiceError(
+        'Action interdite : un document validé par le cabinet ne peut pas être supprimé sans autorisation.',
+        403
+      );
+    }
+
+    const safePath = resolveSafeDocumentPath(existing.stored_filename);
+    const existingId = Number(existing.id);
+
+    await tx.execute('DELETE FROM documents WHERE id = ?', [params.documentId]);
+
+    await recordAuditLogAsync(
+      {
+        actorRole: 'CLIENT',
+        actorId: params.companyId,
+        actorLabel: params.actorLabel,
+        action: 'CLIENT_DOCUMENT_DELETE',
+        targetType: 'company',
+        targetId: params.companyId,
+        details: { documentId: existingId, title: existing.title },
+        ipAddress: params.ipAddress,
+      },
+      tx
+    );
+
+    return { safePath };
+  });
+
+  if (fs.existsSync(deletedInfo.safePath)) {
+    fs.unlinkSync(deletedInfo.safePath);
+  }
+}
+
 export function getDocumentForDownload(params: {
   documentId: number;
   requiredCompanyId?: number;
@@ -1501,5 +2893,63 @@ export function getDocumentForDownload(params: {
     mimeType: row.mime_type,
     originalFilename: row.original_filename,
     fileSize: row.file_size,
+  };
+}
+
+export async function getDocumentForDownloadAsync(params: {
+  documentId: number;
+  requiredCompanyId?: number;
+  actorRole?: 'ADMIN' | 'CLIENT';
+  actorId?: number | null;
+  actorLabel?: string;
+  ipAddress?: string | null;
+}): Promise<{
+  filePath: string;
+  mimeType: string;
+  originalFilename: string;
+  fileSize: number;
+}> {
+  const db = await getAsyncDb();
+  const row = await db.queryOne<{
+    id: number;
+    company_id: number;
+    original_filename: string;
+    stored_filename: string;
+    mime_type: string;
+    file_size: number | string;
+  }>(
+    `SELECT id, company_id, original_filename, stored_filename, mime_type, file_size
+     FROM documents
+     WHERE id = ?`,
+    [params.documentId]
+  );
+
+  if (!row) {
+    throw new DocumentServiceError('Document introuvable.', 404);
+  }
+
+  if (
+    params.requiredCompanyId !== undefined &&
+    Number(row.company_id) !== params.requiredCompanyId
+  ) {
+    throw new DocumentServiceError(
+      'Accès refusé : ce document appartient à une autre entreprise.',
+      403
+    );
+  }
+
+  const safePath = resolveSafeDocumentPath(row.stored_filename);
+  if (!fs.existsSync(safePath)) {
+    throw new DocumentServiceError(
+      'Fichier physique introuvable sur le serveur.',
+      404
+    );
+  }
+
+  return {
+    filePath: safePath,
+    mimeType: row.mime_type,
+    originalFilename: row.original_filename,
+    fileSize: Number(row.file_size),
   };
 }

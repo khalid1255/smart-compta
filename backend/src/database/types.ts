@@ -12,6 +12,39 @@ export interface ExecuteResult {
   lastInsertId?: number | null;
 }
 
+export interface DbCloseOptions {
+  timeoutMs?: number;
+}
+
+export class DatabaseBusyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DatabaseBusyError';
+  }
+}
+
+export class DatabaseShutdownTimeoutError extends Error {
+  activeOperations: number;
+  activeTransactions: number;
+  waitUntilClosed: Promise<void>;
+
+  constructor(params: {
+    activeOperations: number;
+    activeTransactions: number;
+    waitUntilClosed: Promise<void>;
+    message?: string;
+  }) {
+    super(
+      params.message ||
+        `Délai d’attente dépassé lors de la fermeture DB (${params.activeOperations} opération(s), ${params.activeTransactions} transaction(s) active(s)).`
+    );
+    this.name = 'DatabaseShutdownTimeoutError';
+    this.activeOperations = params.activeOperations;
+    this.activeTransactions = params.activeTransactions;
+    this.waitUntilClosed = params.waitUntilClosed;
+  }
+}
+
 export interface DatabaseAdapterDiagnostics {
   engine: DatabaseEngine;
   connected: boolean;
@@ -42,7 +75,7 @@ export interface DbQueryable {
 export interface DbAdapter extends DbQueryable {
   transaction<T>(fn: (tx: DbQueryable) => Promise<T>): Promise<T>;
   ping(): Promise<boolean>;
-  close(): Promise<void>;
+  close(options?: DbCloseOptions): Promise<void>;
   getDiagnostics(): DatabaseAdapterDiagnostics;
 }
 

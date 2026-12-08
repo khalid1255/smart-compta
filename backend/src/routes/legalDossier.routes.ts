@@ -3,25 +3,27 @@ import multer from 'multer';
 import { z } from 'zod';
 import { getAppConfig } from '../config/env.ts';
 import { LEGAL_DOCUMENT_CATEGORIES } from '../database/migrations/010_legal_dossier_google_drive.ts';
+import { DatabaseBusyError } from '../database/types.ts';
+import { asyncHandler } from '../middleware/asyncHandler.ts';
 import { requireAdmin, requireClient } from '../middleware/auth.ts';
 import { DocumentServiceError } from '../services/documents.service.ts';
 import {
   completeGoogleDriveOAuthCallback,
   disconnectGoogleDrive,
-  getGoogleDriveStatus,
+  getGoogleDriveStatusAsync,
   LegalDriveError,
-  startGoogleDriveOAuth,
+  startGoogleDriveOAuthAsync,
 } from '../services/googleDriveAuth.service.ts';
 import {
-  addCompanyLegalAlias,
-  deleteCompanyLegalAlias,
+  addCompanyLegalAliasAsync,
+  deleteCompanyLegalAliasAsync,
   downloadLegalDocumentFromDrive,
-  getClientLegalDossier,
-  getCompanyLegalDossier,
-  listUnmatchedAndAllLegalDocuments,
+  getClientLegalDossierAsync,
+  getCompanyLegalDossierAsync,
+  listUnmatchedAndAllLegalDocumentsAsync,
   saveGoogleDriveFolderConfig,
   syncLegalDossierFromDrive,
-  updateLegalDocumentAssignment,
+  updateLegalDocumentAssignmentAsync,
   uploadCompanyLegalDocumentToDrive,
 } from '../services/legalDossier.service.ts';
 
@@ -151,7 +153,16 @@ function handleDriveUploadMiddleware(
   });
 }
 
-function sendError(res: Response, err: unknown, fallback: string): void {
+function sendError(
+  res: Response,
+  next: NextFunction,
+  err: unknown,
+  fallback: string
+): void {
+  if (err instanceof DatabaseBusyError) {
+    next(err);
+    return;
+  }
   if (err instanceof LegalDriveError || err instanceof DocumentServiceError) {
     res.status(err.statusCode).json({ error: err.message });
     return;
@@ -208,107 +219,123 @@ export function createLegalDossierRouter(): Router {
 
   // ================= ADMIN: GOOGLE DRIVE OAUTH 2.0 (BACKEND ONLY) =================
 
-  router.get('/admin/google-drive/status', requireAdmin, (req, res) => {
-    const status = getGoogleDriveStatus(getRequestOrigin(req));
-    res.json({
-      ...status,
-      categories: LEGAL_DOCUMENT_CATEGORIES,
-    });
-  });
-
-  router.post('/admin/google-drive/oauth/start', requireAdmin, (req, res) => {
-    if (req.auth?.role !== 'ADMIN') {
-      res.status(403).json({ error: 'Accès administrateur requis.' });
-      return;
-    }
-    try {
-      const result = startGoogleDriveOAuth({
-        adminId: req.auth.admin.id,
-        sessionId: req.auth.sessionId,
-        requestOrigin: getRequestOrigin(req),
-        actorLabel: req.auth.admin.email,
-        ipAddress: getClientIp(req),
+  router.get(
+    '/admin/google-drive/status',
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const status = await getGoogleDriveStatusAsync(getRequestOrigin(req));
+      res.json({
+        ...status,
+        categories: LEGAL_DOCUMENT_CATEGORIES,
       });
-      res.json(result);
-    } catch (err) {
-      sendError(
-        res,
-        err,
-        "Impossible d'initier la connexion Google Drive."
-      );
-    }
-  });
+    })
+  );
+
+  router.post(
+    '/admin/google-drive/oauth/start',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      if (req.auth?.role !== 'ADMIN') {
+        res.status(403).json({ error: 'Accès administrateur requis.' });
+        return;
+      }
+      try {
+        const result = await startGoogleDriveOAuthAsync({
+          adminId: req.auth.admin.id,
+          sessionId: req.auth.sessionId,
+          requestOrigin: getRequestOrigin(req),
+          actorLabel: req.auth.admin.email,
+          ipAddress: getClientIp(req),
+        });
+        res.json(result);
+      } catch (err) {
+        sendError(
+          res,
+          next,
+          err,
+          "Impossible d'initier la connexion Google Drive."
+        );
+      }
+    })
+  );
 
   // Google OAuth 2.0 redirect callback (validated by single-use state bound to Admin session)
-  router.get('/admin/google-drive/oauth/callback', async (req, res) => {
-    const errParam =
-      typeof req.query.error === 'string' ? req.query.error : '';
-    const code = typeof req.query.code === 'string' ? req.query.code : '';
-    const state = typeof req.query.state === 'string' ? req.query.state : '';
+  router.get(
+    '/admin/google-drive/oauth/callback',
+    asyncHandler(async (req, res, next) => {
+      const errParam =
+        typeof req.query.error === 'string' ? req.query.error : '';
+      const code = typeof req.query.code === 'string' ? req.query.code : '';
+      const state = typeof req.query.state === 'string' ? req.query.state : '';
 
-    if (errParam) {
-      const qs = new URLSearchParams({
-        drive_oauth: 'error',
-        reason:
-          errParam === 'access_denied'
-            ? 'Autorisation Google refusée par l’utilisateur.'
-            : errParam,
-      });
-      res.redirect(302, `/?${qs.toString()}`);
-      return;
-    }
+      if (errParam) {
+        const qs = new URLSearchParams({
+          drive_oauth: 'error',
+          reason:
+            errParam === 'access_denied'
+              ? 'Autorisation Google refusée par l’utilisateur.'
+              : errParam,
+        });
+        res.redirect(302, `/?${qs.toString()}`);
+        return;
+      }
 
-    if (!code || !state) {
-      const qs = new URLSearchParams({
-        drive_oauth: 'error',
-        reason: 'Paramètres OAuth incomplets (code ou state manquant).',
-      });
-      res.redirect(302, `/?${qs.toString()}`);
-      return;
-    }
+      if (!code || !state) {
+        const qs = new URLSearchParams({
+          drive_oauth: 'error',
+          reason: 'Paramètres OAuth incomplets (code ou state manquant).',
+        });
+        res.redirect(302, `/?${qs.toString()}`);
+        return;
+      }
 
-    if (!req.auth) {
-      const qs = new URLSearchParams({
-        drive_oauth: 'error',
-        reason:
-          'Session administrateur requise pour finaliser la connexion Google Drive.',
-      });
-      res.redirect(302, `/?${qs.toString()}`);
-      return;
-    }
+      if (!req.auth) {
+        const qs = new URLSearchParams({
+          drive_oauth: 'error',
+          reason:
+            'Session administrateur requise pour finaliser la connexion Google Drive.',
+        });
+        res.redirect(302, `/?${qs.toString()}`);
+        return;
+      }
 
-    if (req.auth.role !== 'ADMIN') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
+      if (req.auth.role !== 'ADMIN') {
+        res.status(403).json({ error: 'Accès refusé.' });
+        return;
+      }
 
-    try {
-      await completeGoogleDriveOAuthCallback({
-        code,
-        state,
-        currentAdminId: req.auth.admin.id,
-        currentSessionId: req.auth.sessionId,
-        actorLabelFallback: req.auth.admin.email,
-        ipAddress: getClientIp(req),
-      });
-      res.redirect(302, '/?drive_oauth=connected');
-    } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : 'Échec de connexion à Google Drive.';
-      const qs = new URLSearchParams({
-        drive_oauth: 'error',
-        reason: message,
-      });
-      res.redirect(302, `/?${qs.toString()}`);
-    }
-  });
+      try {
+        await completeGoogleDriveOAuthCallback({
+          code,
+          state,
+          currentAdminId: req.auth.admin.id,
+          currentSessionId: req.auth.sessionId,
+          actorLabelFallback: req.auth.admin.email,
+          ipAddress: getClientIp(req),
+        });
+        res.redirect(302, '/?drive_oauth=connected');
+      } catch (err) {
+        if (err instanceof DatabaseBusyError) {
+          next(err);
+          return;
+        }
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Échec de connexion à Google Drive.';
+        const qs = new URLSearchParams({
+          drive_oauth: 'error',
+          reason: message,
+        });
+        res.redirect(302, `/?${qs.toString()}`);
+      }
+    })
+  );
 
   router.post(
     '/admin/google-drive/config',
     requireAdmin,
-    async (req, res) => {
+    asyncHandler(async (req, res, next) => {
       const parsed = configFolderSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -326,24 +353,26 @@ export function createLegalDossierRouter(): Router {
           actorLabel: actor.label,
           ipAddress: getClientIp(req),
         });
+        const status = await getGoogleDriveStatusAsync(getRequestOrigin(req));
         res.json({
           ...result,
-          status: getGoogleDriveStatus(getRequestOrigin(req)),
+          status,
         });
       } catch (err) {
         sendError(
           res,
+          next,
           err,
           'Erreur lors de la sauvegarde du dossier partagé Google Drive.'
         );
       }
-    }
+    })
   );
 
   router.post(
     '/admin/google-drive/disconnect',
     requireAdmin,
-    async (req, res) => {
+    asyncHandler(async (req, res, next) => {
       const actor = getAdminActor(req);
       try {
         await disconnectGoogleDrive({
@@ -351,117 +380,138 @@ export function createLegalDossierRouter(): Router {
           actorLabel: actor.label,
           ipAddress: getClientIp(req),
         });
+        const status = await getGoogleDriveStatusAsync(getRequestOrigin(req));
         res.json({
           ok: true,
-          status: getGoogleDriveStatus(getRequestOrigin(req)),
+          status,
         });
       } catch (err) {
-        sendError(res, err, 'Erreur lors de la déconnexion de Google Drive.');
+        sendError(
+          res,
+          next,
+          err,
+          'Erreur lors de la déconnexion de Google Drive.'
+        );
       }
-    }
+    })
   );
 
   // ================= ADMIN: LEGAL DOSSIER SYNC & MANAGEMENT =================
 
-  router.post('/admin/legal-dossier/sync', requireAdmin, async (req, res) => {
-    const actor = getAdminActor(req);
-    try {
-      const result = await syncLegalDossierFromDrive({
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json(result);
-    } catch (err) {
-      sendError(
-        res,
-        err,
-        'Erreur lors de la synchronisation du Dossier juridique depuis Google Drive.'
-      );
-    }
-  });
+  router.post(
+    '/admin/legal-dossier/sync',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const actor = getAdminActor(req);
+      try {
+        const result = await syncLegalDossierFromDrive({
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json(result);
+      } catch (err) {
+        sendError(
+          res,
+          next,
+          err,
+          'Erreur lors de la synchronisation du Dossier juridique depuis Google Drive.'
+        );
+      }
+    })
+  );
 
-  router.get('/admin/legal-dossier/documents', requireAdmin, (req, res) => {
-    let companyIdParam: number | undefined;
-    if (req.query.companyId !== undefined && req.query.companyId !== '') {
-      const parsedCompanyId = parseId(
-        typeof req.query.companyId === 'string' ? req.query.companyId : ''
-      );
-      if (!parsedCompanyId) {
-        res.status(400).json({ error: 'Identifiant entreprise invalide.' });
+  router.get(
+    '/admin/legal-dossier/documents',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      let companyIdParam: number | undefined;
+      if (req.query.companyId !== undefined && req.query.companyId !== '') {
+        const parsedCompanyId = parseId(
+          typeof req.query.companyId === 'string' ? req.query.companyId : ''
+        );
+        if (!parsedCompanyId) {
+          res.status(400).json({ error: 'Identifiant entreprise invalide.' });
+          return;
+        }
+        companyIdParam = parsedCompanyId;
+      }
+      try {
+        const data = await listUnmatchedAndAllLegalDocumentsAsync({
+          matchStatus:
+            typeof req.query.matchStatus === 'string'
+              ? req.query.matchStatus
+              : undefined,
+          category:
+            typeof req.query.category === 'string'
+              ? req.query.category
+              : undefined,
+          companyId: companyIdParam,
+          search:
+            typeof req.query.search === 'string' ? req.query.search : undefined,
+        });
+        res.json({
+          ...data,
+          categories: LEGAL_DOCUMENT_CATEGORIES,
+        });
+      } catch (err) {
+        sendError(
+          res,
+          next,
+          err,
+          'Erreur lors du chargement des documents juridiques.'
+        );
+      }
+    })
+  );
+
+  router.patch(
+    '/admin/legal-dossier/documents/:id',
+    requireAdmin,
+    asyncHandler(async (req, res, next) => {
+      const id = parseId(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Identifiant document juridique invalide.' });
         return;
       }
-      companyIdParam = parsedCompanyId;
-    }
-    try {
-      const data = listUnmatchedAndAllLegalDocuments({
-        matchStatus:
-          typeof req.query.matchStatus === 'string'
-            ? req.query.matchStatus
-            : undefined,
-        category:
-          typeof req.query.category === 'string'
-            ? req.query.category
-            : undefined,
-        companyId: companyIdParam,
-        search:
-          typeof req.query.search === 'string' ? req.query.search : undefined,
-      });
-      res.json({
-        ...data,
-        categories: LEGAL_DOCUMENT_CATEGORIES,
-      });
-    } catch (err) {
-      sendError(
-        res,
-        err,
-        'Erreur lors du chargement des documents juridiques.'
-      );
-    }
-  });
-
-  router.patch('/admin/legal-dossier/documents/:id', requireAdmin, (req, res) => {
-    const id = parseId(req.params.id);
-    if (!id) {
-      res.status(400).json({ error: 'Identifiant document juridique invalide.' });
-      return;
-    }
-    const parsed = patchDocSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error:
-          parsed.error.issues[0]?.message ||
-          'Données de classement juridique invalides.',
-      });
-      return;
-    }
-    const actor = getAdminActor(req);
-    try {
-      const document = updateLegalDocumentAssignment({
-        documentId: id,
-        companyId: parsed.data.companyId,
-        legalCategory: parsed.data.legalCategory,
-        title: parsed.data.title,
-        adminNotes: parsed.data.adminNotes,
-        isArchived: parsed.data.isArchived,
-        actorId: actor.id,
-        actorLabel: actor.label,
-        ipAddress: getClientIp(req),
-      });
-      res.json({ document });
-    } catch (err) {
-      sendError(
-        res,
-        err,
-        'Erreur lors de la mise à jour du document juridique.'
-      );
-    }
-  });
+      const parsed = patchDocSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Données de classement juridique invalides.',
+        });
+        return;
+      }
+      const actor = getAdminActor(req);
+      try {
+        const document = await updateLegalDocumentAssignmentAsync({
+          documentId: id,
+          companyId: parsed.data.companyId,
+          legalCategory: parsed.data.legalCategory,
+          title: parsed.data.title,
+          adminNotes: parsed.data.adminNotes,
+          isArchived: parsed.data.isArchived,
+          actorId: actor.id,
+          actorLabel: actor.label,
+          ipAddress: getClientIp(req),
+        });
+        res.json({ document });
+      } catch (err) {
+        sendError(
+          res,
+          next,
+          err,
+          'Erreur lors de la mise à jour du document juridique.'
+        );
+      }
+    })
+  );
 
   router.get(
     '/admin/legal-dossier/documents/:id/download',
     requireAdmin,
-    async (req, res) => {
+    asyncHandler(async (req, res, next) => {
       const id = parseId(req.params.id);
       if (!id) {
         res.status(400).json({ error: 'Identifiant document invalide.' });
@@ -504,11 +554,12 @@ export function createLegalDossierRouter(): Router {
       } catch (err) {
         sendError(
           res,
+          next,
           err,
           'Erreur lors du téléchargement du document juridique.'
         );
       }
-    }
+    })
   );
 
   // ================= ADMIN: PER-COMPANY LEGAL DOSSIER =================
@@ -516,14 +567,14 @@ export function createLegalDossierRouter(): Router {
   router.get(
     '/admin/companies/:companyId/legal-dossier',
     requireAdmin,
-    (req, res) => {
+    asyncHandler(async (req, res, next) => {
       const companyId = parseId(req.params.companyId);
       if (!companyId) {
         res.status(400).json({ error: 'Identifiant entreprise invalide.' });
         return;
       }
       try {
-        const result = getCompanyLegalDossier({
+        const result = await getCompanyLegalDossierAsync({
           companyId,
           category:
             typeof req.query.category === 'string'
@@ -537,18 +588,19 @@ export function createLegalDossierRouter(): Router {
       } catch (err) {
         sendError(
           res,
+          next,
           err,
           'Erreur lors du chargement du dossier juridique.'
         );
       }
-    }
+    })
   );
 
   router.post(
     '/admin/companies/:companyId/legal-dossier/upload',
     requireAdmin,
     handleDriveUploadMiddleware,
-    async (req, res) => {
+    asyncHandler(async (req, res, next) => {
       const companyId = parseId(req.params.companyId);
       if (!companyId) {
         res.status(400).json({ error: 'Identifiant entreprise invalide.' });
@@ -593,17 +645,18 @@ export function createLegalDossierRouter(): Router {
       } catch (err) {
         sendError(
           res,
+          next,
           err,
           'Erreur lors du téléversement du document juridique vers Google Drive.'
         );
       }
-    }
+    })
   );
 
   router.post(
     '/admin/companies/:companyId/legal-dossier/aliases',
     requireAdmin,
-    (req, res) => {
+    asyncHandler(async (req, res, next) => {
       const companyId = parseId(req.params.companyId);
       if (!companyId) {
         res.status(400).json({ error: 'Identifiant entreprise invalide.' });
@@ -618,7 +671,7 @@ export function createLegalDossierRouter(): Router {
       }
       const actor = getAdminActor(req);
       try {
-        const alias = addCompanyLegalAlias({
+        const alias = await addCompanyLegalAliasAsync({
           companyId,
           aliasText: parsed.data.aliasText,
           actorId: actor.id,
@@ -627,15 +680,15 @@ export function createLegalDossierRouter(): Router {
         });
         res.status(201).json({ alias });
       } catch (err) {
-        sendError(res, err, "Erreur lors de l'ajout de l'alias.");
+        sendError(res, next, err, "Erreur lors de l'ajout de l'alias.");
       }
-    }
+    })
   );
 
   router.delete(
     '/admin/companies/:companyId/legal-dossier/aliases/:aliasId',
     requireAdmin,
-    (req, res) => {
+    asyncHandler(async (req, res, next) => {
       const companyId = parseId(req.params.companyId);
       const aliasId = parseId(req.params.aliasId);
       if (!companyId || !aliasId) {
@@ -644,7 +697,7 @@ export function createLegalDossierRouter(): Router {
       }
       const actor = getAdminActor(req);
       try {
-        deleteCompanyLegalAlias({
+        await deleteCompanyLegalAliasAsync({
           companyId,
           aliasId,
           actorId: actor.id,
@@ -653,42 +706,47 @@ export function createLegalDossierRouter(): Router {
         });
         res.json({ ok: true });
       } catch (err) {
-        sendError(res, err, "Erreur lors de la suppression de l'alias.");
+        sendError(res, next, err, "Erreur lors de la suppression de l'alias.");
       }
-    }
+    })
   );
 
   // ================= CLIENT: OWN LEGAL DOSSIER (STRICTLY COMPANY-ISOLATED) =================
 
-  router.get('/client/legal-dossier', requireClient, (req, res) => {
-    if (req.auth?.role !== 'CLIENT') {
-      res.status(403).json({ error: 'Accès refusé.' });
-      return;
-    }
-    try {
-      const result = getClientLegalDossier({
-        companyId: req.auth.companyId,
-        category:
-          typeof req.query.category === 'string'
-            ? req.query.category
-            : undefined,
-        search:
-          typeof req.query.search === 'string' ? req.query.search : undefined,
-      });
-      res.json(result);
-    } catch (err) {
-      sendError(
-        res,
-        err,
-        'Erreur lors du chargement de votre dossier juridique.'
-      );
-    }
-  });
+  router.get(
+    '/client/legal-dossier',
+    requireClient,
+    asyncHandler(async (req, res, next) => {
+      if (req.auth?.role !== 'CLIENT') {
+        res.status(403).json({ error: 'Accès refusé.' });
+        return;
+      }
+      try {
+        const result = await getClientLegalDossierAsync({
+          companyId: req.auth.companyId,
+          category:
+            typeof req.query.category === 'string'
+              ? req.query.category
+              : undefined,
+          search:
+            typeof req.query.search === 'string' ? req.query.search : undefined,
+        });
+        res.json(result);
+      } catch (err) {
+        sendError(
+          res,
+          next,
+          err,
+          'Erreur lors du chargement de votre dossier juridique.'
+        );
+      }
+    })
+  );
 
   router.get(
     '/client/legal-dossier/documents/:id/download',
     requireClient,
-    async (req, res) => {
+    asyncHandler(async (req, res, next) => {
       if (req.auth?.role !== 'CLIENT') {
         res.status(403).json({ error: 'Accès refusé.' });
         return;
@@ -724,11 +782,12 @@ export function createLegalDossierRouter(): Router {
       } catch (err) {
         sendError(
           res,
+          next,
           err,
           'Erreur lors du téléchargement du document juridique.'
         );
       }
-    }
+    })
   );
 
   return router;

@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { getAppConfig } from '../config/env.ts';
-import { getDb } from '../database/connection.ts';
-import { recordAuditLog } from './audit.service.ts';
+import { getAsyncDb } from '../database/connection.ts';
+import { recordAuditLogAsync } from './audit.service.ts';
 
 // Precomputed dummy bcrypt hash to equalize timing when account is not found
 const DUMMY_BCRYPT_HASH =
@@ -65,7 +65,7 @@ function hashToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
 }
 
-export function getAuthStatus(): AuthStatus {
+export async function getAuthStatus(): Promise<AuthStatus> {
   const config = getAppConfig();
   if (config.adminPasswordEnv.length > 0) {
     return {
@@ -75,11 +75,11 @@ export function getAuthStatus(): AuthStatus {
     };
   }
 
-  const db = getDb();
-  const row = db
-    .prepare('SELECT COUNT(*) as total FROM admins')
-    .get() as { total: number };
-  const hasAdmin = row.total > 0;
+  const db = await getAsyncDb();
+  const row = await db.queryOne<{ total: number }>(
+    'SELECT COUNT(*) AS total FROM admins'
+  );
+  const hasAdmin = Number(row?.total ?? 0) > 0;
 
   return {
     adminConfigured: hasAdmin,
@@ -88,15 +88,19 @@ export function getAuthStatus(): AuthStatus {
   };
 }
 
-function getSessionTtlHours(): number {
+async function getSessionTtlHours(): Promise<number> {
   const config = getAppConfig();
   try {
-    const db = getDb();
-    const row = db
-      .prepare('SELECT session_ttl_hours FROM settings WHERE id = 1')
-      .get() as { session_ttl_hours: number } | undefined;
-    if (row && row.session_ttl_hours >= 1 && row.session_ttl_hours <= 168) {
-      return row.session_ttl_hours;
+    const db = await getAsyncDb();
+    const row = await db.queryOne<{ session_ttl_hours: number }>(
+      'SELECT session_ttl_hours FROM settings WHERE id = 1'
+    );
+    if (
+      row &&
+      Number(row.session_ttl_hours) >= 1 &&
+      Number(row.session_ttl_hours) <= 168
+    ) {
+      return Number(row.session_ttl_hours);
     }
   } catch {
     // Fallback to config
@@ -104,32 +108,33 @@ function getSessionTtlHours(): number {
   return config.sessionTtlHours;
 }
 
-function createSessionRecord(params: {
+async function createSessionRecord(params: {
   role: 'ADMIN' | 'CLIENT';
   adminId: number | null;
   companyId: number | null;
   ipAddress: string | null;
   userAgent: string | null;
-}): { rawToken: string; expiresAt: string } {
-  const db = getDb();
+}): Promise<{ rawToken: string; expiresAt: string }> {
+  const db = await getAsyncDb();
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashToken(rawToken);
-  const ttlHours = getSessionTtlHours();
+  const ttlHours = await getSessionTtlHours();
   const expiresAt = new Date(
     Date.now() + ttlHours * 60 * 60 * 1000
   ).toISOString();
 
-  db.prepare(
+  await db.execute(
     `INSERT INTO sessions (token_hash, role, admin_id, company_id, ip_address, user_agent, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    tokenHash,
-    params.role,
-    params.adminId,
-    params.companyId,
-    params.ipAddress,
-    params.userAgent,
-    expiresAt
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      tokenHash,
+      params.role,
+      params.adminId,
+      params.companyId,
+      params.ipAddress,
+      params.userAgent,
+      expiresAt,
+    ]
   );
 
   return { rawToken, expiresAt };
@@ -153,30 +158,34 @@ export async function bootstrapAdmin(params: {
   const normalizedEmail = params.email.trim().toLowerCase();
   const cleanName = params.fullName.trim();
   const passwordHash = await bcrypt.hash(params.password, config.bcryptRounds);
-  const db = getDb();
+  const db = await getAsyncDb();
 
-  const createdAdminId = db.transaction(() => {
-    const countRow = db
-      .prepare('SELECT COUNT(*) as total FROM admins')
-      .get() as { total: number };
-    if (countRow.total > 0) {
+  const createdAdminId = await db.transaction(async (tx) => {
+    const countRow = await tx.queryOne<{ total: number }>(
+      'SELECT COUNT(*) AS total FROM admins'
+    );
+    if (Number(countRow?.total ?? 0) > 0) {
       throw new AuthError(
         'Un compte administrateur existe déjà. La configuration initiale est verrouillée.',
         403
       );
     }
 
-    const result = db
-      .prepare(
-        `INSERT INTO admins (email, full_name, password_hash, is_active, last_login_at)
-         VALUES (?, ?, ?, 1, datetime('now'))`
-      )
-      .run(normalizedEmail, cleanName, passwordHash);
+    const inserted = await tx.queryOne<{ id: number }>(
+      `INSERT INTO admins (email, full_name, password_hash, is_active, last_login_at)
+       VALUES (?, ?, ?, 1, CURRENT_TIMESTAMP)
+       RETURNING id`,
+      [normalizedEmail, cleanName, passwordHash]
+    );
 
-    return Number(result.lastInsertRowid);
-  })();
+    if (!inserted || typeof inserted.id !== 'number') {
+      throw new Error("Impossible de récupérer l'identifiant administrateur créé.");
+    }
 
-  recordAuditLog({
+    return inserted.id;
+  });
+
+  await recordAuditLogAsync({
     actorRole: 'ADMIN',
     actorId: createdAdminId,
     actorLabel: normalizedEmail,
@@ -187,7 +196,7 @@ export async function bootstrapAdmin(params: {
     ipAddress: params.ipAddress,
   });
 
-  const session = createSessionRecord({
+  const session = await createSessionRecord({
     role: 'ADMIN',
     adminId: createdAdminId,
     companyId: null,
@@ -214,7 +223,7 @@ export async function loginAdmin(params: {
   userAgent: string | null;
 }): Promise<{ user: AdminUser; rawToken: string; expiresAt: string }> {
   const config = getAppConfig();
-  const db = getDb();
+  const db = await getAsyncDb();
   const normalizedEmail = params.email.trim().toLowerCase();
 
   // Environment variable override if ADMIN_PASSWORD is provided
@@ -229,7 +238,7 @@ export async function loginAdmin(params: {
       crypto.timingSafeEqual(providedBuf, expectedBuf);
 
     if (!emailMatches || !passwordMatches) {
-      recordAuditLog({
+      await recordAuditLogAsync({
         actorRole: 'SYSTEM',
         actorLabel: normalizedEmail || 'inconnu',
         action: 'ADMIN_LOGIN_FAILED',
@@ -240,7 +249,7 @@ export async function loginAdmin(params: {
       throw new AuthError('Email ou mot de passe administrateur invalide.', 401);
     }
 
-    const session = createSessionRecord({
+    const session = await createSessionRecord({
       role: 'ADMIN',
       adminId: null,
       companyId: null,
@@ -248,7 +257,7 @@ export async function loginAdmin(params: {
       userAgent: params.userAgent,
     });
 
-    recordAuditLog({
+    await recordAuditLogAsync({
       actorRole: 'ADMIN',
       actorLabel: normalizedEmail,
       action: 'ADMIN_LOGIN_SUCCESS',
@@ -269,27 +278,24 @@ export async function loginAdmin(params: {
     };
   }
 
-  const adminRow = db
-    .prepare(
-      `SELECT id, email, full_name, password_hash, is_active
-       FROM admins
-       WHERE email = ?`
-    )
-    .get(normalizedEmail) as
-    | {
-        id: number;
-        email: string;
-        full_name: string;
-        password_hash: string;
-        is_active: number;
-      }
-    | undefined;
+  const adminRow = await db.queryOne<{
+    id: number;
+    email: string;
+    full_name: string;
+    password_hash: string;
+    is_active: number;
+  }>(
+    `SELECT id, email, full_name, password_hash, is_active
+     FROM admins
+     WHERE email = ?`,
+    [normalizedEmail]
+  );
 
   const hashToCheck = adminRow ? adminRow.password_hash : DUMMY_BCRYPT_HASH;
   const passwordValid = await bcrypt.compare(params.password, hashToCheck);
 
   if (!adminRow || !passwordValid) {
-    recordAuditLog({
+    await recordAuditLogAsync({
       actorRole: 'SYSTEM',
       actorLabel: normalizedEmail || 'inconnu',
       action: 'ADMIN_LOGIN_FAILED',
@@ -300,15 +306,16 @@ export async function loginAdmin(params: {
     throw new AuthError('Email ou mot de passe administrateur invalide.', 401);
   }
 
-  if (adminRow.is_active !== 1) {
+  if (Number(adminRow.is_active) !== 1) {
     throw new AuthError('Ce compte administrateur est désactivé.', 403);
   }
 
-  db.prepare(`UPDATE admins SET last_login_at = datetime('now') WHERE id = ?`).run(
-    adminRow.id
+  await db.execute(
+    `UPDATE admins SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?`,
+    [adminRow.id]
   );
 
-  const session = createSessionRecord({
+  const session = await createSessionRecord({
     role: 'ADMIN',
     adminId: adminRow.id,
     companyId: null,
@@ -316,7 +323,7 @@ export async function loginAdmin(params: {
     userAgent: params.userAgent,
   });
 
-  recordAuditLog({
+  await recordAuditLogAsync({
     actorRole: 'ADMIN',
     actorId: adminRow.id,
     actorLabel: adminRow.email,
@@ -344,39 +351,36 @@ export async function loginClient(params: {
   ipAddress: string | null;
   userAgent: string | null;
 }): Promise<{ user: ClientCompanyProfile; rawToken: string; expiresAt: string }> {
-  const db = getDb();
+  const db = await getAsyncDb();
   const normalizedIf = params.ifNumber.trim();
 
-  const company = db
-    .prepare(
-      `SELECT id, company_name, legal_form, if_number, ice_number, rc_number, cnss_number,
-              address, city, phone, email, main_activity, tax_regime, status, is_archived,
-              access_code_hash, created_at, last_login_at
-       FROM companies
-       WHERE if_number = ?`
-    )
-    .get(normalizedIf) as
-    | {
-        id: number;
-        company_name: string;
-        legal_form: string;
-        if_number: string;
-        ice_number: string | null;
-        rc_number: string | null;
-        cnss_number: string | null;
-        address: string | null;
-        city: string | null;
-        phone: string | null;
-        email: string | null;
-        main_activity: string | null;
-        tax_regime: string | null;
-        status: 'ACTIVE' | 'SUSPENDED';
-        is_archived: number;
-        access_code_hash: string | null;
-        created_at: string;
-        last_login_at: string | null;
-      }
-    | undefined;
+  const company = await db.queryOne<{
+    id: number;
+    company_name: string;
+    legal_form: string;
+    if_number: string;
+    ice_number: string | null;
+    rc_number: string | null;
+    cnss_number: string | null;
+    address: string | null;
+    city: string | null;
+    phone: string | null;
+    email: string | null;
+    main_activity: string | null;
+    tax_regime: string | null;
+    status: 'ACTIVE' | 'SUSPENDED';
+    is_archived: number;
+    access_code_hash: string | null;
+    created_at: string;
+    last_login_at: string | null;
+  }>(
+    `SELECT id, company_name, legal_form, if_number, ice_number, rc_number, cnss_number,
+            address, city, phone, email, main_activity, tax_regime, status, is_archived,
+            access_code_hash, created_at, last_login_at
+     FROM companies
+     WHERE if_number = ?`,
+    [normalizedIf]
+  );
 
   const hashToCheck =
     company && company.access_code_hash
@@ -385,7 +389,7 @@ export async function loginClient(params: {
   const codeValid = await bcrypt.compare(params.accessCode, hashToCheck);
 
   if (!company || !company.access_code_hash || !codeValid) {
-    recordAuditLog({
+    await recordAuditLogAsync({
       actorRole: 'SYSTEM',
       actorLabel: normalizedIf || 'IF_inconnu',
       action: 'CLIENT_LOGIN_FAILED',
@@ -400,8 +404,8 @@ export async function loginClient(params: {
     );
   }
 
-  if (company.status !== 'ACTIVE' || company.is_archived === 1) {
-    recordAuditLog({
+  if (company.status !== 'ACTIVE' || Number(company.is_archived) === 1) {
+    await recordAuditLogAsync({
       actorRole: 'CLIENT',
       actorId: company.id,
       actorLabel: `${company.company_name} (IF ${company.if_number})`,
@@ -411,18 +415,19 @@ export async function loginClient(params: {
       ipAddress: params.ipAddress,
     });
     throw new AuthError(
-      company.is_archived === 1
+      Number(company.is_archived) === 1
         ? 'Ce compte entreprise est archivé. Veuillez contacter votre cabinet comptable.'
         : 'Ce compte entreprise est actuellement suspendu. Veuillez contacter votre cabinet comptable.',
       403
     );
   }
 
-  db.prepare(
-    `UPDATE companies SET last_login_at = datetime('now') WHERE id = ?`
-  ).run(company.id);
+  await db.execute(
+    `UPDATE companies SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?`,
+    [company.id]
+  );
 
-  const session = createSessionRecord({
+  const session = await createSessionRecord({
     role: 'CLIENT',
     adminId: null,
     companyId: company.id,
@@ -430,7 +435,7 @@ export async function loginClient(params: {
     userAgent: params.userAgent,
   });
 
-  recordAuditLog({
+  await recordAuditLogAsync({
     actorRole: 'CLIENT',
     actorId: company.id,
     actorLabel: `${company.company_name} (IF ${company.if_number})`,
@@ -465,54 +470,56 @@ export async function loginClient(params: {
   };
 }
 
-export function verifySessionToken(rawToken: string): AuthIdentity | null {
+export async function verifySessionToken(
+  rawToken: string
+): Promise<AuthIdentity | null> {
   if (!rawToken || rawToken.length < 32) {
     return null;
   }
 
-  const db = getDb();
+  const db = await getAsyncDb();
   const tokenHash = hashToken(rawToken);
-  const sessionRow = db
-    .prepare(
-      `SELECT id, role, admin_id, company_id, expires_at
-       FROM sessions
-       WHERE token_hash = ?`
-    )
-    .get(tokenHash) as
-    | {
-        id: number;
-        role: 'ADMIN' | 'CLIENT';
-        admin_id: number | null;
-        company_id: number | null;
-        expires_at: string;
-      }
-    | undefined;
+  const sessionRow = await db.queryOne<{
+    id: number;
+    role: 'ADMIN' | 'CLIENT';
+    admin_id: number | null;
+    company_id: number | null;
+    expires_at: string;
+  }>(
+    `SELECT id, role, admin_id, company_id, expires_at
+     FROM sessions
+     WHERE token_hash = ?`,
+    [tokenHash]
+  );
 
   if (!sessionRow) {
     return null;
   }
 
   if (Date.parse(sessionRow.expires_at) <= Date.now()) {
-    db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionRow.id);
+    await db.execute('DELETE FROM sessions WHERE id = ?', [sessionRow.id]);
     return null;
   }
 
-  db.prepare(`UPDATE sessions SET last_seen_at = datetime('now') WHERE id = ?`).run(
-    sessionRow.id
+  await db.execute(
+    `UPDATE sessions SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?`,
+    [sessionRow.id]
   );
 
   if (sessionRow.role === 'ADMIN') {
     const config = getAppConfig();
     if (sessionRow.admin_id !== null) {
-      const adminRow = db
-        .prepare(
-          'SELECT id, email, full_name, is_active FROM admins WHERE id = ?'
-        )
-        .get(sessionRow.admin_id) as
-        | { id: number; email: string; full_name: string; is_active: number }
-        | undefined;
-      if (!adminRow || adminRow.is_active !== 1) {
-        db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionRow.id);
+      const adminRow = await db.queryOne<{
+        id: number;
+        email: string;
+        full_name: string;
+        is_active: number;
+      }>('SELECT id, email, full_name, is_active FROM admins WHERE id = ?', [
+        sessionRow.admin_id,
+      ]);
+
+      if (!adminRow || Number(adminRow.is_active) !== 1) {
+        await db.execute('DELETE FROM sessions WHERE id = ?', [sessionRow.id]);
         return null;
       }
       return {
@@ -529,7 +536,7 @@ export function verifySessionToken(rawToken: string): AuthIdentity | null {
     }
 
     if (config.adminPasswordEnv.length === 0) {
-      db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionRow.id);
+      await db.execute('DELETE FROM sessions WHERE id = ?', [sessionRow.id]);
       return null;
     }
 
@@ -547,38 +554,35 @@ export function verifySessionToken(rawToken: string): AuthIdentity | null {
   }
 
   if (sessionRow.role === 'CLIENT' && sessionRow.company_id !== null) {
-    const company = db
-      .prepare(
-        `SELECT id, company_name, legal_form, if_number, ice_number, rc_number, cnss_number,
-                address, city, phone, email, main_activity, tax_regime, status, is_archived,
-                created_at, last_login_at
-         FROM companies
-         WHERE id = ?`
-      )
-      .get(sessionRow.company_id) as
-      | {
-          id: number;
-          company_name: string;
-          legal_form: string;
-          if_number: string;
-          ice_number: string | null;
-          rc_number: string | null;
-          cnss_number: string | null;
-          address: string | null;
-          city: string | null;
-          phone: string | null;
-          email: string | null;
-          main_activity: string | null;
-          tax_regime: string | null;
-          status: 'ACTIVE' | 'SUSPENDED';
-          is_archived: number;
-          created_at: string;
-          last_login_at: string | null;
-        }
-      | undefined;
+    const company = await db.queryOne<{
+      id: number;
+      company_name: string;
+      legal_form: string;
+      if_number: string;
+      ice_number: string | null;
+      rc_number: string | null;
+      cnss_number: string | null;
+      address: string | null;
+      city: string | null;
+      phone: string | null;
+      email: string | null;
+      main_activity: string | null;
+      tax_regime: string | null;
+      status: 'ACTIVE' | 'SUSPENDED';
+      is_archived: number;
+      created_at: string;
+      last_login_at: string | null;
+    }>(
+      `SELECT id, company_name, legal_form, if_number, ice_number, rc_number, cnss_number,
+              address, city, phone, email, main_activity, tax_regime, status, is_archived,
+              created_at, last_login_at
+       FROM companies
+       WHERE id = ?`,
+      [sessionRow.company_id]
+    );
 
-    if (!company || company.status !== 'ACTIVE' || company.is_archived === 1) {
-      db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionRow.id);
+    if (!company || company.status !== 'ACTIVE' || Number(company.is_archived) === 1) {
+      await db.execute('DELETE FROM sessions WHERE id = ?', [sessionRow.id]);
       return null;
     }
 
@@ -612,19 +616,20 @@ export function verifySessionToken(rawToken: string): AuthIdentity | null {
   return null;
 }
 
-export function revokeSessionToken(rawToken: string): void {
+export async function revokeSessionToken(rawToken: string): Promise<void> {
   if (!rawToken) return;
-  const db = getDb();
+  const db = await getAsyncDb();
   const tokenHash = hashToken(rawToken);
-  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+  await db.execute('DELETE FROM sessions WHERE token_hash = ?', [tokenHash]);
 }
 
-export function purgeExpiredSessions(): number {
-  const db = getDb();
-  const result = db
-    .prepare('DELETE FROM sessions WHERE expires_at <= ?')
-    .run(new Date().toISOString());
-  return result.changes;
+export async function purgeExpiredSessions(): Promise<number> {
+  const db = await getAsyncDb();
+  const result = await db.execute(
+    'DELETE FROM sessions WHERE expires_at <= ?',
+    [new Date().toISOString()]
+  );
+  return result.rowCount;
 }
 
 export async function hashSecret(plainText: string): Promise<string> {
